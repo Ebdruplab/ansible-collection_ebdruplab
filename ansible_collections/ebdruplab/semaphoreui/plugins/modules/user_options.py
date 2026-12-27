@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_options
 short_description: Read or set user options
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read all options or set one key. User values must be JSON encoded strings. Valid keys include C(lang) and C(nav.unpinnedItems)."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

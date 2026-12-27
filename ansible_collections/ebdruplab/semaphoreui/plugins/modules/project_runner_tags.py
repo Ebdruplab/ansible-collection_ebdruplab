@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_runner_tags
 short_description: List project runner tags
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List project runner tags using C(GET /project/{project_id}/runner_tags)."
 extends_documentation_fragment:

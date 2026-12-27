@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_cache_clear
 short_description: Clear the cache for one project
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Clear the cache for one project using C(DELETE /project/{project_id}/cache)."
   - "This action runs once per invocation outside check mode."

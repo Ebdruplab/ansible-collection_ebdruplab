@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_refs
 short_description: Find dependencies on a project resource
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Use before deleting a resource. For matcher and extraction_value supply O(integration_id)."
 extends_documentation_fragment:

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_schedule_active
 short_description: Enable or disable a project schedule
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Enable or disable a project schedule."
 extends_documentation_fragment:

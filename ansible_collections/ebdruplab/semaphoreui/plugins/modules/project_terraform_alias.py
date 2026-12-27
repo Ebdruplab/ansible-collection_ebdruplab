@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_terraform_alias
 short_description: Manage Terraform backend aliases for an inventory
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Requires Terraform state support. Create generates a new alias on each invocation."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

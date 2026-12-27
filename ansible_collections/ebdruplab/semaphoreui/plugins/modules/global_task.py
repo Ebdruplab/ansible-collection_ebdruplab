@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: global_task
 short_description: List active tasks or stop one across projects
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Administrative access to the queue and running tasks. Semaphore v2.20.26 may return the entire queue for a single task. The module filters it by ID."
   - "Required parameters by operation are listed below."

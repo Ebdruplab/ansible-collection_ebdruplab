@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: login_info
 short_description: Discover available login methods
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read public login provider metadata without sending credentials."
 extends_documentation_fragment:

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_template_schedules
 short_description: List repository-triggered schedules for a template
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List repository-triggered schedules for a template using C(GET /project/{project_id}/templates/{template_id}/schedules)."
   - For ordinary cron schedules use M(ebdruplab.semaphoreui.project_schedule_list) and filter by template ID.

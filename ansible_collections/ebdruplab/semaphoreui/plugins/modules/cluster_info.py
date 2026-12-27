@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: cluster_info
 short_description: Inspect Semaphore cluster status
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Inspect Semaphore cluster status using C(GET /cluster)."
 extends_documentation_fragment:

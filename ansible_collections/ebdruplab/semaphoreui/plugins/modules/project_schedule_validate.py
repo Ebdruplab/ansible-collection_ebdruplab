@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_schedule_validate
 short_description: Validate a cron expression with Semaphore
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Performs a non-mutating validation, including in check mode. An invalid expression fails the task."
 extends_documentation_fragment:

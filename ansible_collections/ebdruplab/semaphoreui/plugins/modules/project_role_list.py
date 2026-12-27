@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_role_list
 short_description: List built-in, shared and project roles
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List built-in, shared and project roles using C(GET /project/{project_id}/roles/all)."
 extends_documentation_fragment:

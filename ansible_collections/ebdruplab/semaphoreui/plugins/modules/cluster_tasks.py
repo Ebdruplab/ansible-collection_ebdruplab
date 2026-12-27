@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: cluster_tasks
 short_description: Inspect or clear selected cluster task state
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Use C(clear) only for cluster maintenance. It removes the selected task state."
   - "Required parameters by operation are listed below."

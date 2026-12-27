@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_workflow_run
 short_description: Run and inspect Semaphore workflows
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Requires workflows. Start submits a new run each time. Use C(resolve) for a pending approval."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: integration_trigger
 short_description: Invoke a webhook using its secret alias
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Both GET and POST can start work. Check mode never invokes the webhook."
   - "Changed is true when the server reports at least one task or workflow run in response headers. A successful response may match no rules."

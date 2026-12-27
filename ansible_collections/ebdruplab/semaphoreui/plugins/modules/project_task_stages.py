@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_task_stages
 short_description: List task stages and their results
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List task stages and their results using C(GET /project/{project_id}/tasks/{task_id}/stages)."
 extends_documentation_fragment:

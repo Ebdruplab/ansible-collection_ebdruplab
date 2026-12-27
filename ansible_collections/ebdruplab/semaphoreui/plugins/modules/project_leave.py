@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_leave
 short_description: Remove the authenticated user from a project
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Remove the authenticated user from a project using C(DELETE /project/{project_id}/me)."
   - "This action runs once per invocation outside check mode."

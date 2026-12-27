@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: login_verify
 short_description: Complete a pending Semaphore login challenge
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - Check the login session and submit one code only when a challenge is pending.
   - Keep using the original cookie after verification. An authenticated session needs no change.

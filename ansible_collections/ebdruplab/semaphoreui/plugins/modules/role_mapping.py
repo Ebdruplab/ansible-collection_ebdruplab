@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: role_mapping
 short_description: Manage identity provider group mappings to project roles
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Manage identity provider group mappings to project roles."
   - "Required parameters by operation are listed below."

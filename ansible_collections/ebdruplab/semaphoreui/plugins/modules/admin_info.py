@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: admin_info
 short_description: Get administrative server information
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Get administrative server information using C(GET /admin/info)."
 extends_documentation_fragment:

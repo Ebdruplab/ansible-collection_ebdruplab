@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_runner
 short_description: Manage project runners
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List, fetch, create, update or delete records at C(/project/{project_id}/runners)."
   - "Create issues a POST each time. Update reads the item and writes only when supplied fields differ. Delete requires the item identifier."

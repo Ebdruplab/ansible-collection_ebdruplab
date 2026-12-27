@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_repository_playbooks
 short_description: Find playbooks and files in a repository
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Browse repository files on Semaphore v2.20.26 or a compatible server."
 extends_documentation_fragment:

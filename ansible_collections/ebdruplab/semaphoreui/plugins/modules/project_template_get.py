@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_template_get
 short_description: Get one Semaphore template
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Get one Semaphore template using C(GET /project/{project_id}/templates/{template_id})."
 extends_documentation_fragment:
