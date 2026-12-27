@@ -24,7 +24,7 @@ extends_documentation_fragment:
   - ebdruplab.semaphoreui.connection
   - ebdruplab.semaphoreui.connection.auth
 author:
-  - Kristian Ebdrup @kris9854
+  - "Kristian Ebdrup (@kris9854)"
 '''
 
 EXAMPLES = r'''

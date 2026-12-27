@@ -70,7 +70,7 @@ options:
     type: bool
     default: true
 author:
-  - Kristian Ebdrup (@kris9854)
+  - "Kristian Ebdrup (@kris9854)"
 '''
 
 EXAMPLES = r'''

@@ -27,6 +27,13 @@ ansible-galaxy collection install ./ebdruplab-semaphoreui-*.tar.gz --force
 ## Contributing
 
 * Open issues and PRs against this repo.
+* Use this author entry in every module's `DOCUMENTATION` block.
+
+  ```yaml
+  author:
+    - "Kristian Ebdrup (@kris9854)"
+  ```
+
 * Keep module docs (`DOCUMENTATION`, `EXAMPLES`, `RETURN`) valid so `ansible-doc` works.
   * An example of a script to check this `ansible-doc -t module $(ansible-doc -t module -l | awk '/^ebdruplab\.<COLLECTION_NAME>\./{print $1}')`
 
