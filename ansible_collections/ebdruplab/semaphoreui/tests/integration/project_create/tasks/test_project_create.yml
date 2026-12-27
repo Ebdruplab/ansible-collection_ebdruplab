@@ -1,5 +1,5 @@
 ---
-- name: Integration test for project_create module
+- name: Verify project_create and project_update idempotency
   hosts: localhost
   gather_facts: false
   vars:
@@ -7,8 +7,10 @@
     semaphore_port: 3000
     semaphore_username: "{{ lookup('env', 'ebdruplab_integration_test_USER') | default('admin', true) }}"
     semaphore_password: "{{ lookup('env', 'ebdruplab_integration_test_PW') | default('changeme', true) }}"
-    project_name: "ebdruplab_integration_test_1"
   tasks:
+    - name: Choose a unique project name for this test
+      ansible.builtin.set_fact:
+        project_name: "ebdruplab_project_test_{{ 1000000000 | random }}"
 
     - name: 'Log in to Semaphore'
       ebdruplab.semaphoreui.login:
@@ -17,26 +19,111 @@
         username: "{{ semaphore_username }}"
         password: "{{ semaphore_password }}"
       register: login_result
+      no_log: true
 
-    - name: 'Create project'
-      ebdruplab.semaphoreui.project_create:
-        host: "{{ semaphore_host }}"
-        port: "{{ semaphore_port }}"
-        session_cookie: "{{ login_result.session_cookie }}"
-        name: "{{ project_name }}"
-        alert: true
-        alert_chat: "Test"
-        max_parallel_tasks: 2
-        demo: false
-      register: create_result
+    - name: Exercise project updates in normal and check mode
+      module_defaults:
+        ebdruplab.semaphoreui.project_create: &connection
+          host: "{{ semaphore_host }}"
+          port: "{{ semaphore_port }}"
+          session_cookie: "{{ login_result.session_cookie }}"
+        ebdruplab.semaphoreui.project_update: *connection
+        ebdruplab.semaphoreui.project_delete: *connection
+        ebdruplab.semaphoreui.logout: *connection
+      block:
+        - name: 'Create project'
+          ebdruplab.semaphoreui.project_create:
+            name: "{{ project_name }}"
+            alert: true
+            alert_chat: "Test"
+            max_parallel_tasks: 2
+            demo: false
+          register: create_result
 
-    - name: 'Show created project'
-      ansible.builtin.debug:
-        var: create_result.project
+        - name: Reset project options to their zero values
+          ebdruplab.semaphoreui.project_create: &ensure_project
+            name: "{{ project_name }}"
+            state: present
+            alert: false
+            max_parallel_tasks: 0
+          register: reset_result
 
-    - name: 'Delete project'
-      ebdruplab.semaphoreui.project_delete:
-        host: "{{ semaphore_host }}"
-        port: "{{ semaphore_port }}"
-        session_cookie: "{{ login_result.session_cookie }}"
-        project_id: "{{ create_result.project.id }}"
+        - name: Check that the same settings are stable by name
+          ebdruplab.semaphoreui.project_create: *ensure_project
+          check_mode: true
+          register: preview
+
+        - name: Ensure the same project again by name
+          ebdruplab.semaphoreui.project_create: *ensure_project
+          register: repeated
+
+        - name: Check that demo is ignored for existing projects by ID
+          ebdruplab.semaphoreui.project_create:
+            <<: *ensure_project
+            id: "{{ create_result.project.id }}"
+            demo: true
+          register: by_id
+
+        - name: Check the same settings with project_update
+          ebdruplab.semaphoreui.project_update: &update_project
+            project_id: "{{ create_result.project.id }}"
+            project:
+              alert: false
+              max_parallel_tasks: 0
+              demo: false
+              type: "test"
+          check_mode: true
+          register: update_preview
+
+        - name: Repeat the update in normal mode
+          ebdruplab.semaphoreui.project_update: *update_project
+          register: update_result
+
+        - name: Verify that only the reset changed the project
+          ansible.builtin.assert:
+            that:
+              - reset_result is changed
+              - preview is not changed
+              - preview.before == preview.after
+              - preview.before.alert is false
+              - preview.before.max_parallel_tasks == 0
+              - "'demo' not in preview.before"
+              - repeated is not changed
+              - repeated.project.id == create_result.project.id
+              - by_id is not changed
+              - update_preview is not changed
+              - update_preview.before == update_preview.after
+              - "'demo' not in update_preview.before"
+              - "'type' not in update_preview.before"
+              - update_result is not changed
+              - not update_result.updated
+
+        - name: Change only the parallel task limit
+          ebdruplab.semaphoreui.project_update:
+            project_id: "{{ create_result.project.id }}"
+            project:
+              max_parallel_tasks: 3
+          register: partial_update
+
+        - name: Verify the new limit and preserved name and alert settings
+          ebdruplab.semaphoreui.project_create:
+            name: "{{ project_name }}"
+            id: "{{ create_result.project.id }}"
+            max_parallel_tasks: 3
+          check_mode: true
+          register: after_update
+
+        - name: Verify that the partial update preserved other project settings
+          ansible.builtin.assert:
+            that:
+              - partial_update is changed
+              - after_update is not changed
+
+      always:
+        - name: 'Delete project'
+          ebdruplab.semaphoreui.project_delete:
+            project_id: "{{ create_result.project.id }}"
+          when: create_result.project.id is defined
+
+        - name: End the test session
+          ebdruplab.semaphoreui.logout:

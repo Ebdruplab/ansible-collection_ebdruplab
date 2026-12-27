@@ -54,9 +54,14 @@ Example for how to use this.
 ### Preventing duplicate projects and variable groups
 
 The project and project-environment create modules support an idempotent
-resource lifecycle. Their default is C(state=present): a resource with the
-same name is updated when exactly one match exists and created when no match
-exists. Use C(state=create) only when an intentional duplicate is required.
+resource lifecycle. With the default `state=present`, each module updates a
+single match by name and creates a resource when there is no match. Use `state=create` only when an intentional duplicate is required.
+
+Semaphore uses `demo` to populate sample resources at creation time. Both
+`project_create` and `project_update` ignore it for existing projects.
+To change only selected settings, pass those fields to `project_update`.
+Semaphore preserves the project type on updates.
+The `project_create` module applies its defaults for omitted settings.
 
 For a safe rename, provide the stable Semaphore resource ID. A new name by
 itself cannot distinguish a rename from a request to create a different
@@ -81,9 +86,9 @@ resource.
     name: "Temporary Test Project"
 ```
 
-The same C(state) and C(id) pattern is available in
-C(project_environment_create). For existing environment secrets, use
-C(project_environment_update), which can update matching secrets instead of
+The same `state` and `id` pattern is available in
+`project_environment_create`. For existing environment secrets, use
+`project_environment_update`, which can update matching secrets instead of
 creating new secret records.
 
 

@@ -4,6 +4,7 @@
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_project import plan_project_update
 from ..module_utils.semaphore_api import (
     semaphore_post,
     semaphore_put,
@@ -71,7 +72,7 @@ options:
     default: 0
   demo:
     description:
-      - Whether the project is a demo project.
+      - Populate sample resources when creating a project. Ignored for existing projects.
     required: false
     type: bool
     default: false
@@ -138,7 +139,6 @@ project:
     alert: true
     alert_chat: "#alerts"
     max_parallel_tasks: 5
-    demo: false
 """
 
 def main():
@@ -176,8 +176,6 @@ def main():
         "alert": module.params["alert"],
         "alert_chat": module.params["alert_chat"],
         "max_parallel_tasks": module.params["max_parallel_tasks"],
-        "demo": module.params["demo"],
-        "type": ""
     }
     state = module.params['state']
     project_id = module.params.get('id')
@@ -221,20 +219,7 @@ def main():
                         response=response_body,
                     )
 
-                payload = {
-                    key: current[key]
-                    for key in ('name', 'alert', 'alert_chat', 'max_parallel_tasks', 'demo', 'type')
-                    if key in current
-                }
-                managed_data = dict(project_data)
-                # Semaphore normalizes this internal field differently across
-                # versions. It is not user-configurable in this module, so do
-                # not force a change merely to rewrite it.
-                managed_data.pop('type', None)
-                payload.update(managed_data)
-                payload['id'] = project_id
-                before = {key: current.get(key) for key in managed_data}
-                after = {key: payload.get(key) for key in managed_data}
+                before, after, payload = plan_project_update(current, project_data, project_id)
                 changed = before != after
 
                 if module.check_mode:
@@ -257,6 +242,7 @@ def main():
                     module.fail_json(msg=f"Failed to update project: HTTP {status} - {response_body}", status=status)
                 module.exit_json(changed=True, project=payload, status=status)
 
+        project_data.update(demo=module.params["demo"], type="")
         body = json.dumps(project_data).encode("utf-8")
         if module.check_mode:
             exit_check_mode(module)
@@ -269,7 +255,7 @@ def main():
         )
 
         if status not in (200, 201):
-            module.fail_json(msg=f"Failed to create project: HTTP {status} - {response_body.decode()}")
+            module.fail_json(msg=f"Failed to create project: HTTP {status} - {response_body}")
 
         project = json.loads(response_body)
         module.exit_json(changed=True, project=project)

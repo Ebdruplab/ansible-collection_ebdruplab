@@ -1,6 +1,20 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+Bug fixes
+~~~~~~~~~
+
+- Fixed #30. Repeated runs of ``project_create`` with ``state=present`` and
+  ``project_update`` now report no change when Semaphore omits disabled alerts
+  or a zero parallel task limit. Both modules ignore ``demo`` for existing
+  projects, including in check mode. Project updates also preserve the
+  server-assigned project type.
+- Partial ``project_update`` requests now preserve omitted project settings,
+  including the project name and alert configuration.
+
 Version 4.0.4
 -------------
 

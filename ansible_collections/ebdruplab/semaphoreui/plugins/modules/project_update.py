@@ -4,6 +4,7 @@
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_project import plan_project_update
 from ..module_utils.semaphore_api import (
     semaphore_put,
     semaphore_get_json,
@@ -37,7 +38,8 @@ options:
     required: true
   project:
     description:
-      - Dictionary defining updated project fields.
+      - Dictionary defining updated project fields. Omitted settings are preserved.
+      - C(demo) and C(type) are ignored because Semaphore only sets them at creation.
     type: dict
     required: true
   session_cookie:
@@ -73,8 +75,6 @@ EXAMPLES = r"""
       alert: true
       alert_chat: "Slack"
       max_parallel_tasks: 2
-      type: "test"
-      demo: false
 """
 
 RETURN = r"""
@@ -106,7 +106,7 @@ def main():
     host = module.params['host']
     port = module.params['port']
     project_id = module.params['project_id']
-    project_data = module.params['project']
+    project_data = dict(module.params['project'], id=project_id)
     validate_certs = module.params['validate_certs']
 
     url = f"{host}:{port}/api/project/{project_id}"
@@ -128,16 +128,7 @@ def main():
                 status=response_status,
             )
 
-        project_data["id"] = project_id  # Ensure ID is included in body
-        body = json.dumps(project_data).encode("utf-8")
-        before = {
-            key: current_project.get(key)
-            for key in project_data.keys()
-        }
-        after = {
-            key: project_data.get(key)
-            for key in project_data.keys()
-        }
+        before, after, payload = plan_project_update(current_project, project_data, project_id)
         changed = before != after
 
         if module.check_mode:
@@ -156,10 +147,9 @@ def main():
                 project=sanitize_check_mode_value(current_project),
             )
 
-
         _, status, _ = semaphore_put(
             url,
-            body=body,
+            body=json.dumps(payload).encode("utf-8"),
             headers=headers,
             validate_certs=validate_certs
         )

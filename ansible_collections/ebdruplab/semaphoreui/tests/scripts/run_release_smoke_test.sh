@@ -14,9 +14,12 @@ SEMAPHORE_IMAGE="${SEMAPHORE_IMAGE:-semaphoreui/semaphore:v2.18.12}"
 SEMAPHORE_DB_DIALECT="${SEMAPHORE_DB_DIALECT:-sqlite}"
 
 cleanup() {
-  docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  if [ -n "${container_id:-}" ]; then
+    docker rm -f "${container_id}" >/dev/null 2>&1 || true
+  fi
   rm -rf "${WORK_DIR}"
 }
+container_id=""
 trap cleanup EXIT
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -38,14 +41,14 @@ echo "Building collection"
 ansible-galaxy collection build --force --output-path "${WORK_DIR}" "${COLLECTION_DIR}"
 
 echo "Starting disposable Semaphore instance (${SEMAPHORE_IMAGE}; ${SEMAPHORE_DB_DIALECT})"
-docker run --name "${CONTAINER_NAME}" \
-  -p 3000:3000 \
+container_id=$(docker run --name "${CONTAINER_NAME}" \
+  -p 127.0.0.1:3000:3000 \
   -e "SEMAPHORE_DB_DIALECT=${SEMAPHORE_DB_DIALECT}" \
   -e SEMAPHORE_ADMIN=admin \
   -e SEMAPHORE_ADMIN_PASSWORD=changeme \
   -e SEMAPHORE_ADMIN_NAME=Admin \
   -e SEMAPHORE_ADMIN_EMAIL=admin@localhost \
-  -d "${SEMAPHORE_IMAGE}" >/dev/null
+  -d "${SEMAPHORE_IMAGE}")
 
 for _ in $(seq 1 30); do
   if curl --fail --silent http://localhost:3000/ >/dev/null; then
@@ -73,6 +76,10 @@ ansible-playbook -i 'localhost,' --connection=local \
 echo "Running backup regression test for empty environments"
 ansible-playbook -i 'localhost,' --connection=local \
   "${COLLECTION_DIR}/tests/regression/test_empty_environment.yml"
+
+echo "Running project create and update idempotency test"
+ansible-playbook -i 'localhost,' --connection=local \
+  "${COLLECTION_DIR}/tests/integration/project_create/tasks/test_project_create.yml"
 
 echo "Running direct environment create, update, rename, and cleanup test"
 ansible-playbook -i 'localhost,' --connection=local \
