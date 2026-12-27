@@ -1,133 +1,105 @@
-# Description:
-#   This playbook builds an Ansible Galaxy collection from the specified source directory
-#   and publishes it to Ansible Galaxy using the provided API token.
-#
-# Environment Setup:
-#   # Install the necessary linting tools:
-#   pip install --user yamllint ansible-lint
-#
-# Usage:
-#   1. Export your collection path and token:
-#        export COLLECTION_PATH="./my_namespace-my_collection"
-#        export GALAXY_TOKEN="YOUR_API_TOKEN"
-#
-#   2. Run the playbook (lint, build & publish):
-#        ansible-playbook publish_collection.yml
-#
-#   3. To lint only:
-#        ansible-playbook publish_collection.yml --tags lint
-#
-#   4. To build only:
-#        ansible-playbook publish_collection.yml --tags build
-#
-#   5. To publish only:
-#        ansible-playbook publish_collection.yml --tags publish
-
 ---
-- name: 'Build, publish & lint Ansible Galaxy collection'
+# Run from the repository root. Override COLLECTION_PATH for another collection.
+# Build into dist/ with ansible-playbook scripts/pb-build_and_publish.yml --tags build
+# Publish the existing archive with ansible-playbook scripts/pb-build_and_publish.yml --tags publish
+# Supply GALAXY_TOKEN via the environment or enter it at the private prompt.
+- name: Build and publish an Ansible collection
   hosts: localhost
   connection: local
   gather_facts: false
-  tags:
-    - lint
-    - build
-    - publish
-
   vars:
     run_lint: false
-    # Path to your collection root (must contain galaxy.yml)
-    collection_src_path: "{{ lookup('env','COLLECTION_PATH') | default('../ebdruplab/semaphoreui', true) }}"
-    # Your Galaxy API token (set via env var or --extra-vars)
-    galaxy_token: "{{ lookup('env','GALAXY_TOKEN') }}"
+    collection_src_path: >-
+      {{ lookup('env', 'COLLECTION_PATH')
+         | default(playbook_dir + '/../ansible_collections/ebdruplab/semaphoreui', true) | realpath }}
+    collection_output_dir: "{{ (playbook_dir + '/../dist') | realpath }}"
+    collection_info: "{{ lookup('file', collection_src_path + '/galaxy.yml') | from_yaml }}"
+    collection_filename: "{{ collection_info.namespace }}-{{ collection_info.name }}-{{ collection_info.version }}.tar.gz"
+    collection_archive: "{{ collection_output_dir }}/{{ collection_filename }}"
+    galaxy_token: "{{ lookup('env', 'GALAXY_TOKEN') }}"
 
   tasks:
-    # -------------------------
-    # LINTING
-    # -------------------------
-    - name: 'Lint all YAML files with yamllint'
-      tags:
-        - lint
+    - name: Verify the selected collection and optional expected version
+      ansible.builtin.assert:
+        that:
+          - collection_info.namespace | length > 0
+          - collection_info.name | length > 0
+          - collection_info.version == (expected_version | default(collection_info.version))
+        fail_msg: "Check COLLECTION_PATH and the version in galaxy.yml."
+      tags: [always]
+
+    - name: Lint the collection
       ansible.builtin.command:
-        cmd: yamllint -c .yamllint.yml "{{ collection_src_path }}"
-      args:
+        argv: ["{{ item }}", "{{ collection_src_path }}"]
         chdir: "{{ collection_src_path }}"
-      register: yamllint
-      failed_when: yamllint.rc != 0
-      when: run_lint
+      loop: [yamllint, ansible-lint]
+      changed_when: false
+      when: run_lint | bool or 'lint' in ansible_run_tags
+      tags: [lint]
 
-    - name: 'Lint Ansible code with ansible-lint'
-      tags:
-        - lint
-      ansible.builtin.command:
-        cmd: ansible-lint "{{ collection_src_path }}"
-      register: ansible_lint
-      failed_when: ansible_lint.rc != 0
-      when: run_lint
+    - name: Build a versioned archive
+      tags: [build]
+      block:
+        - name: Prepare the build directory
+          ansible.builtin.file:
+            path: "{{ collection_output_dir }}"
+            state: directory
+            mode: "0755"
 
-    # -------------------------
-    # BUILD
-    # -------------------------
-    - name: 'Verify collection source path exists'
-      tags:
-        - build
-      ansible.builtin.stat:
-        path: "{{ collection_src_path }}"
-      register: src_stat
+        - name: Build the selected collection
+          ansible.builtin.command:
+            argv:
+              - ansible-galaxy
+              - collection
+              - build
+              - "{{ collection_src_path }}"
+              - --output-path
+              - "{{ collection_output_dir }}"
+              - --force
 
-    - name: 'Abort if collection_src_path does not exist'
-      tags:
-        - build
-      ansible.builtin.fail:
-        msg: "Collection source path {{ collection_src_path }} not found."
-      when: not src_stat.stat.exists
+        - name: Show the archive to publish
+          ansible.builtin.debug:
+            var: collection_archive
 
-    - name: 'Build the collection artifact'
-      tags:
-        - build
-      ansible.builtin.command:
-        cmd: >
-          ansible-galaxy collection build {{ collection_src_path }} --force
-      args:
-        chdir: "{{ collection_src_path }}"
-      register: build_result
+    - name: Publish only when explicitly requested
+      tags: [never, publish]
+      when: not ansible_check_mode
+      block:
+        - name: Read the existing archive manifest
+          ansible.builtin.command:
+            argv: [tar, -xOf, "{{ collection_archive }}", MANIFEST.json]
+          changed_when: false
+          register: manifest
 
-    - name: 'Extract path to generated archive'
-      tags:
-        - build
-      ansible.builtin.set_fact:
-        collection_archive: >-
-          {{
-            (build_result.stdout
-             | regex_search('Created collection artifact at (.+)$', '\\1'))
-          }}
+        - name: Confirm the archive matches the selected collection
+          vars:
+            built: "{{ (manifest.stdout | from_json).collection_info }}"
+          ansible.builtin.assert:
+            that:
+              - built.namespace == collection_info.namespace
+              - built.name == collection_info.name
+              - built.version == collection_info.version
+            fail_msg: "The archive does not match galaxy.yml. Rebuild before publishing."
 
-    - name: 'Fail if we could not parse the built archive path'
-      tags:
-        - build
-      ansible.builtin.fail:
-        msg: "Could not find built collection artifact in build output."
-      when: collection_archive is not defined
+        - name: Read a Galaxy token when none was supplied
+          ansible.builtin.pause:
+            prompt: "Enter the Galaxy token to publish {{ collection_filename }}"
+            echo: false
+          when: galaxy_token | length == 0
+          register: token_prompt
+          no_log: true
 
-    # -------------------------
-    # PUBLISH
-    # -------------------------
-    - name: 'Publish the collection to Galaxy'
-      tags:
-        - publish
-      ansible.builtin.command:
-        cmd: >
-          ansible-galaxy collection publish {{ collection_archive }}
-          --api-key {{ galaxy_token }}
-      environment:
-        ANSIBLE_GALAXY_TOKEN: "{{ galaxy_token }}"
-      when: galaxy_token is defined
+        - name: Check that a token was provided
+          ansible.builtin.assert:
+            that:
+              - (galaxy_token or token_prompt.user_input | default('')) | trim | length > 0
+            fail_msg: "A Galaxy token is required to publish."
 
-    - name: 'Warn if no Galaxy token provided'
-      tags:
-        - publish
-      ansible.builtin.debug:
-        msg: |
-          No Galaxy token was found in env var GALAXY_TOKEN.
-          Skipping publish step.
-      when: galaxy_token is not defined
-
+        - name: Publish the verified archive to Ansible Galaxy
+          ansible.builtin.command:
+            argv: [ansible-galaxy, collection, publish, "{{ collection_archive }}", --server, galaxy]
+          environment:
+            ANSIBLE_GALAXY_SERVER_LIST: galaxy
+            ANSIBLE_GALAXY_SERVER_GALAXY_URL: https://galaxy.ansible.com/
+            ANSIBLE_GALAXY_SERVER_GALAXY_TOKEN: "{{ galaxy_token or token_prompt.user_input }}"
+          no_log: true

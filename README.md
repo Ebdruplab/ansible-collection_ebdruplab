@@ -33,3 +33,26 @@ ansible-galaxy collection install ./ebdruplab-semaphoreui-*.tar.gz --force
 ## License
 
 MIT — see `LICENSE`.
+
+## Building and publishing Semaphore UI
+
+From the repository root, check out the release branch or tag and run the
+smoke test against a disposable local Docker instance. Set the version to
+the one in that branch's `galaxy.yml`.
+
+```bash
+version=4.1.0
+bash ansible_collections/ebdruplab/semaphoreui/tests/scripts/run_release_smoke_test.sh
+ansible-playbook -i localhost, scripts/pb-build_and_publish.yml --tags build -e "expected_version=$version"
+```
+
+The build writes `dist/ebdruplab-semaphoreui-<version>.tar.gz`. To publish
+that archive, run the following command and enter your Galaxy token at the
+private prompt. Automation can supply the token through `GALAXY_TOKEN`.
+
+```bash
+ansible-playbook -i localhost, scripts/pb-build_and_publish.yml --tags publish -e "expected_version=$version"
+```
+
+The publish step checks the archive's namespace, name and version against
+`galaxy.yml`. It uses the existing archive without rebuilding it.
