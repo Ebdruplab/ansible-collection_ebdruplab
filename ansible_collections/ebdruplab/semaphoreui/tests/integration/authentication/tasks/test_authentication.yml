@@ -1,0 +1,179 @@
+---
+# For a disposable Semaphore server with TOTP and recovery enabled.
+- name: Exercise sign-in and enrollment on a temporary local account
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    semaphore_host: http://127.0.0.1
+    semaphore_port: 3000
+  module_defaults:
+    ebdruplab.semaphoreui.login: &server
+      host: "{{ semaphore_host }}"
+      port: "{{ semaphore_port }}"
+    ebdruplab.semaphoreui.login_info: *server
+    ebdruplab.semaphoreui.login_status: *server
+    ebdruplab.semaphoreui.login_verify: *server
+  tasks:
+    - name: Discover server features
+      ebdruplab.semaphoreui.login_info:
+      register: capabilities
+
+    - name: Skip on servers without authenticator recovery
+      ansible.builtin.meta: end_play
+      when: not (capabilities.login.auth_methods.totp.allow_recovery | default(false) | bool)
+
+    - name: Create temporary account credentials
+      ansible.builtin.set_fact:
+        test_name: "semaphore_mfa_{{ 1000000000 | random }}"
+        test_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=30) }}"
+      no_log: true
+
+    - name: Log in to the test server
+      ebdruplab.semaphoreui.login:
+        username: "{{ lookup('env', 'ebdruplab_integration_test_USER') | default('admin', true) }}"
+        password: "{{ lookup('env', 'ebdruplab_integration_test_PW') | default('changeme', true) }}"
+      register: admin
+      no_log: true
+
+    - name: Test account management and session verification
+      module_defaults:
+        group/ebdruplab.semaphoreui.api:
+          <<: *server
+          session_cookie: "{{ admin.session_cookie }}"
+      block:
+        - name: Create a temporary non-admin account
+          ebdruplab.semaphoreui.user_create:
+            username: "{{ test_name }}"
+            name: MFA Test
+            email: "{{ test_name }}@example.org"
+            password: "{{ test_password }}"
+          register: account
+          no_log: true
+
+        - name: Preview enrollment
+          ebdruplab.semaphoreui.user_totp: &enable
+            user_id: "{{ account.user.id }}"
+            operation: enable
+          register: preview
+          check_mode: true
+          no_log: true
+
+        - name: Enable the authenticator
+          ebdruplab.semaphoreui.user_totp: *enable
+          register: enrollment
+          no_log: true
+
+        - name: Ensure the same enrollment again
+          ebdruplab.semaphoreui.user_totp: *enable
+          register: repeated
+          no_log: true
+
+        - name: Retrieve the QR image
+          ebdruplab.semaphoreui.user_totp:
+            user_id: "{{ account.user.id }}"
+            operation: qr
+            totp_id: "{{ enrollment.totp_id }}"
+          register: image
+          no_log: true
+
+        - name: Verify that only initial enrollment issued a recovery code
+          ansible.builtin.assert:
+            that:
+              - preview is changed and preview.totp_id is undefined
+              - enrollment is changed and enrollment.recovery_code | length > 0
+              - repeated is not changed and repeated.totp_id == enrollment.totp_id
+              - repeated.recovery_code is undefined
+              - image is not changed and image.qr_png_base64.startswith('iVBORw0KGgo')
+          no_log: true
+
+        - name: Start a session for the temporary account
+          ebdruplab.semaphoreui.login:
+            username: "{{ test_name }}"
+            password: "{{ test_password }}"
+          register: pending
+          no_log: true
+
+        - name: Read the pending challenge
+          ebdruplab.semaphoreui.login_status: &session
+            session_cookie: "{{ pending.session_cookie }}"
+          register: challenge
+          check_mode: true
+
+        - name: Preview recovery without consuming the code
+          ebdruplab.semaphoreui.login_verify: &recover
+            <<: *session
+            operation: recover
+            recovery_code: "{{ enrollment.recovery_code }}"
+          register: recovery_preview
+          check_mode: true
+          no_log: true
+
+        - name: Recover access to the temporary account
+          ebdruplab.semaphoreui.login_verify: *recover
+          register: recovered
+          no_log: true
+
+        - name: Repeat on an authenticated session
+          ebdruplab.semaphoreui.login_verify: *recover
+          register: already_verified
+          no_log: true
+
+        - name: Preview LDAP linking with no LDAP bind
+          ebdruplab.semaphoreui.user_ldap_link:
+            <<: *session
+            username: "{{ test_name }}"
+            password: "{{ test_password }}"
+          check_mode: true
+          when: capabilities.login.ldap_providers is defined
+          register: ldap_link
+          no_log: true
+
+        - name: Confirm recovery removed the enrollment
+          ebdruplab.semaphoreui.user_totp:
+            user_id: "{{ account.user.id }}"
+            operation: disable
+            totp_id: "{{ enrollment.totp_id }}"
+          register: absent
+
+        - name: Re-enroll after recovery
+          ebdruplab.semaphoreui.user_totp: *enable
+          register: replacement
+          no_log: true
+
+        - name: Disable the replacement enrollment
+          ebdruplab.semaphoreui.user_totp:
+            user_id: "{{ account.user.id }}"
+            operation: disable
+            totp_id: "{{ replacement.totp_id }}"
+          register: removed
+
+        - name: End the temporary session
+          ebdruplab.semaphoreui.logout: *session
+
+        - name: Check that the closed session is unusable
+          ebdruplab.semaphoreui.login_status: *session
+          register: closed
+
+        - name: Verify session states and enrollment changes
+          ansible.builtin.assert:
+            that:
+              - challenge.state == 'totp_required' and challenge.status == 401
+              - recovery_preview is changed and recovery_preview.skipped_execution
+              - recovered is changed and recovered.state == 'authenticated'
+              - already_verified is not changed
+              - ldap_link is skipped or (ldap_link is changed and ldap_link.user_id == account.user.id)
+              - absent is not changed and replacement is changed and removed is changed
+              - closed.state == 'unauthenticated'
+      always:
+        # SQLite in v2.18.12 retains a foreign key from the expired session.
+        # The release test removes the entire container in that case.
+        - name: Delete the temporary account
+          ebdruplab.semaphoreui.user_delete:
+            user_id: "{{ account.user.id }}"
+          when:
+            - account.user.id is defined
+            - not (semaphore_cleanup_with_container | default(false) | bool)
+
+        - name: End the administrator session
+          ebdruplab.semaphoreui.logout:

@@ -1,6 +1,49 @@
 Changelog
 =========
 
+Version 5.0.0
+-------------
+
+Upgrade notes
+~~~~~~~~~~~~~
+
+- This version adds 64 modules to the 92 in 4.1.0. Some operations need a
+  newer server or a subscription. Check the API coverage report before
+  enabling them in a playbook.
+- The WebSocket check now requires a successful authenticated upgrade.
+  Configure proxies to forward WebSocket upgrade requests to /api/ws.
+- Login and password updates use the shared HTTP client. Supply the scheme
+  and hostname in ``host``, specify ``port`` separately and use the final API
+  host because the client does not follow redirects.
+
+New features
+~~~~~~~~~~~~
+
+- Added ``login_status`` and ``login_verify`` for checking a session, answering
+  a pending one-time passcode challenge and explicitly requesting recovery.
+- Added ``user_totp`` to enroll an authenticator, retrieve its QR image and
+  remove a specific enrollment. Added ``user_ldap_link`` to link a directory
+  identity to the authenticated account.
+- Added optional ``method`` and ``provider`` arguments to ``login`` and
+  ``current_password`` to ``user_password_update`` for self-service changes.
+- Added project and instance management modules for task history and
+  approvals, schedules, references, integrations, runners, roles, permissions,
+  workflows, Terraform inventories, audit events and system settings.
+- Added the ``ebdruplab.semaphoreui.api`` action group for shared connection
+  settings in playbooks.
+
+Bug fixes
+~~~~~~~~~
+
+- Fixed the task stop route, recent events URL and authenticated WebSocket
+  handshake in ``project_task_cancel``, ``events`` and ``websocket_status``.
+
+Documentation
+~~~~~~~~~~~~~
+
+- Updated the module list and mapped 156 modules to 252 HTTP operations on
+  Semaphore v2.20.26 with a comparison to v2.18.12.
+
 Version 4.1.0
 -------------
 

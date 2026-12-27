@@ -1,0 +1,190 @@
+---
+# Set SEMAPHORE_API_TOKEN, SEMAPHORE_HOST (scheme and hostname) and SEMAPHORE_PORT.
+# Read only: ansible-playbook -i localhost, examples/semaphore_api.yml
+# Choose a project with -e semaphore_project_id=42, or use the first visible one.
+# Add -e semaphore_demo=true to create, exercise and remove a separate demo project.
+- name: Explore Semaphore UI through the API
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    semaphore_host: "{{ lookup('env', 'SEMAPHORE_HOST') | default('http://127.0.0.1', true) }}"
+    semaphore_port: "{{ lookup('env', 'SEMAPHORE_PORT') | default(3000, true) | int }}"
+    semaphore_token: "{{ lookup('env', 'SEMAPHORE_API_TOKEN') }}"
+    semaphore_demo: false
+  module_defaults:
+    group/ebdruplab.semaphoreui.api:
+      host: "{{ semaphore_host }}"
+      port: "{{ semaphore_port }}"
+      api_token: "{{ semaphore_token }}"
+  tasks:
+    - name: Require an API token and an unambiguous project selection
+      ansible.builtin.assert:
+        that:
+          - semaphore_token | length > 0
+          - not (semaphore_demo | bool and semaphore_project_id is defined)
+          - not (semaphore_demo | bool and ansible_check_mode)
+        fail_msg: >-
+          Set SEMAPHORE_API_TOKEN. For a read-only run leave semaphore_demo=false.
+          Demo mode creates its own project and requires a normal run.
+
+    - name: Identify the caller
+      ebdruplab.semaphoreui.user_get:
+      register: caller
+      no_log: true
+
+    - name: Discover visible projects
+      ebdruplab.semaphoreui.project_list:
+      register: visible
+
+    - name: Show the connection summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ caller.user.username }} can see {{ visible.projects | length }} project{{ '' if visible.projects | length == 1 else 's' }}.
+          {{ 'No projects to inspect. Try -e semaphore_demo=true with project creation rights.'
+             if not visible.projects and not (semaphore_demo | bool) else '' }}
+
+    - name: Inspect a project and optionally demonstrate changes
+      when: semaphore_demo | bool or semaphore_project_id is defined or visible.projects | length > 0
+      block:
+        - name: Create a separate project populated with Semaphore sample templates
+          ebdruplab.semaphoreui.project_create:
+            state: create
+            name: "API showcase {{ 1000000000 | random }}"
+            demo: true
+          when: semaphore_demo | bool
+          register: sandbox_project
+
+        - name: Select the project by ID
+          ansible.builtin.set_fact:
+            selected_id: >-
+              {{ sandbox_project.project.id if semaphore_demo | bool
+                 else (semaphore_project_id if semaphore_project_id is defined else visible.projects[0].id) }}
+
+        - name: Read the current user’s project role
+          ebdruplab.semaphoreui.project_role:
+            project_id: "{{ selected_id }}"
+          register: membership
+
+        - name: Read recent project events
+          ebdruplab.semaphoreui.project_events_last:
+            project_id: "{{ selected_id }}"
+          register: recent
+
+        - name: Find the available templates
+          ebdruplab.semaphoreui.project_template_list:
+            project_id: "{{ selected_id }}"
+          register: available
+
+        - name: Show project activity
+          ansible.builtin.debug:
+            msg: >-
+              Project {{ selected_id }} has {{ available.templates | length }} visible templates
+              and {{ recent.events | length }} recent event{{ '' if recent.events | length == 1 else 's' }}.
+              Your roles are {{ membership.roles | default([membership.role]) | join(', ') }}.
+
+        - name: Check that the server populated the demo project
+          ansible.builtin.assert:
+            that: available.templates | length > 0
+            fail_msg: Semaphore did not create any sample templates.
+          when: semaphore_demo | bool
+
+        - name: Inspect a template without running any jobs
+          when: available.templates | length > 0
+          vars:
+            template_id: "{{ available.templates[0].id }}"
+          block:
+            - name: Fetch the full template
+              ebdruplab.semaphoreui.project_template_get:
+                project_id: "{{ selected_id }}"
+                template_id: "{{ template_id }}"
+              register: detail
+
+            - name: List five recent runs
+              ebdruplab.semaphoreui.project_task_history:
+                project_id: "{{ selected_id }}"
+                template_id: "{{ template_id }}"
+                count: 5
+              register: history
+
+            - name: Retrieve daily task statistics
+              ebdruplab.semaphoreui.project_stats:
+                project_id: "{{ selected_id }}"
+                template_id: "{{ template_id }}"
+              register: stats
+
+            - name: Inspect repository-triggered schedules
+              ebdruplab.semaphoreui.project_template_schedules:
+                project_id: "{{ selected_id }}"
+                template_id: "{{ template_id }}"
+              register: schedules
+
+            - name: Show template activity
+              ansible.builtin.debug:
+                msg: >-
+                  {{ detail.template.name }} has {{ schedules.schedules | length }} repository-triggered schedules.
+                  Retrieved {{ history.tasks | length }} recent runs and
+                  {{ stats.stats | length }} daily statistics records.
+
+            - name: Exercise writes only inside the disposable project
+              when: semaphore_demo | bool
+              vars:
+                cron: "15 2 * * *"
+              block:
+                - name: Validate the expression before creating a schedule
+                  ebdruplab.semaphoreui.project_schedule_validate:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    cron_format: "{{ cron }}"
+
+                - name: Create a disabled schedule
+                  ebdruplab.semaphoreui.project_schedule_create:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    schedule:
+                      name: Nightly check
+                      template_id: "{{ template_id }}"
+                      cron_format: "{{ cron }}"
+                      active: false
+                  register: nightly
+
+                - name: Confirm a second disable request is a no-op
+                  ebdruplab.semaphoreui.project_schedule_active:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    schedule_id: "{{ nightly.schedule.id }}"
+                    active: false
+                  register: disabled
+
+                - name: Update just the description
+                  ebdruplab.semaphoreui.project_template_description_update:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    template_id: "{{ template_id }}"
+                    description: "Managed by the API showcase"
+
+                - name: Inspect dependencies before cleanup
+                  ebdruplab.semaphoreui.project_refs:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    resource: repository
+                    resource_id: "{{ detail.template.repository_id }}"
+                  register: dependencies
+
+                - name: Read back the saved schedule
+                  ebdruplab.semaphoreui.project_schedule_get:
+                    project_id: "{{ sandbox_project.project.id }}"
+                    schedule_id: "{{ nightly.schedule.id }}"
+                  register: saved
+
+                - name: Verify the schedule and the template dependency
+                  ansible.builtin.assert:
+                    that:
+                      - disabled is not changed
+                      - not saved.schedule.active
+                      - saved.schedule.template_id == template_id | int
+                      - detail.template.id in (dependencies.refs.templates | map(attribute='id') | list)
+      always:
+        - name: Remove only the project created by this run
+          ebdruplab.semaphoreui.project_delete:
+            project_id: "{{ sandbox_project.project.id }}"
+          when:
+            - semaphore_demo | bool
+            - sandbox_project is defined
+            - sandbox_project is changed
+            - sandbox_project.project.id is defined

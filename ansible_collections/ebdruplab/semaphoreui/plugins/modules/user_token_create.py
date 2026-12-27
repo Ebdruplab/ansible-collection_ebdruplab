@@ -25,6 +25,14 @@ options:
       - Port on which the Semaphore API is available.
     type: int
     required: true
+  name:
+    description: Optional token label on servers supporting named tokens.
+    type: str
+    version_added: "5.0.0"
+  expires_at:
+    description: Optional future expiration timestamp in RFC 3339 format. Requires server support.
+    type: str
+    version_added: "5.0.0"
   session_cookie:
     description:
       - Session cookie used for authentication.
@@ -46,6 +54,8 @@ EXAMPLES = r"""
     host: http://localhost
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"
+    name: "Automation"
+  no_log: true
 """
 
 RETURN = r"""
@@ -58,6 +68,8 @@ token:
 def main():
     module = AnsibleModule(
         argument_spec=dict(
+            name=dict(type='str'),
+            expires_at=dict(type='str'),
             host=dict(type='str', required=True),
             port=dict(type='int', required=True),
             session_cookie=dict(type='str', required=True, no_log=True),
@@ -80,9 +92,10 @@ def main():
         if module.check_mode:
             exit_check_mode(module)
 
+        payload = {key: module.params[key] for key in ("name", "expires_at") if module.params[key] is not None}
         response_body, status, _ = semaphore_post(
             url,
-            body=None,
+            body=payload or None,
             headers=headers,
             validate_certs=validate_certs
         )

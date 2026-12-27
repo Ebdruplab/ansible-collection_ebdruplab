@@ -1,11 +1,6 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
-
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, exit_check_mode
-import json
 
 DOCUMENTATION = r"""
 ---
@@ -14,17 +9,10 @@ short_description: Log into Semaphore UI
 version_added: "1.0.0"
 description:
   - Logs into the Semaphore UI and returns a session cookie used for authenticated requests.
+  - Check the cookie with M(ebdruplab.semaphoreui.login_status) and complete pending challenges with M(ebdruplab.semaphoreui.login_verify).
+extends_documentation_fragment:
+  - ebdruplab.semaphoreui.connection
 options:
-  host:
-    description:
-      - The URL or IP address of the Semaphore server.
-    required: true
-    type: str
-  port:
-    description:
-      - The port on which the Semaphore UI is running.
-    required: true
-    type: int
   username:
     description:
       - Username for logging in.
@@ -35,13 +23,17 @@ options:
       - Password for the user.
     required: true
     type: str
-    no_log: true
-  validate_certs:
+  method:
     description:
-      - Whether to validate TLS certificates.
-    required: false
-    type: bool
-    default: true
+      - Select password or LDAP authentication on servers that support explicit method selection.
+      - Omit this option to preserve the server's default login behavior.
+    type: str
+    choices: [password, ldap]
+    version_added: "5.0.0"
+  provider:
+    description: LDAP provider ID from M(ebdruplab.semaphoreui.login_info). Requires O(method=ldap).
+    type: str
+    version_added: "5.0.0"
 author:
   - "Kristian Ebdrup (@kris9854)"
 """
@@ -51,13 +43,29 @@ EXAMPLES = r"""
   ebdruplab.semaphoreui.login:
     host: http://localhost
     port: 3000
-    username: admin
-    password: changeme
+    username: "{{ semaphore_username }}"
+    password: "{{ vault_semaphore_password }}"
   register: login_result
+  no_log: true
 
-- name: Use session cookie
-  debug:
-    msg: "Authenticated with cookie {{ login_result.session_cookie }}"
+- name: Check whether the session needs a second factor
+  ebdruplab.semaphoreui.login_status:
+    host: http://localhost
+    port: 3000
+    session_cookie: "{{ login_result.session_cookie }}"
+  register: session
+  when: login_result.session_cookie is defined
+
+- name: Log in with a linked LDAP identity
+  ebdruplab.semaphoreui.login:
+    host: https://semaphore.example.org
+    port: 443
+    method: ldap
+    provider: corporate
+    username: "{{ ldap_username }}"
+    password: "{{ vault_ldap_password }}"
+  register: directory_login
+  no_log: true
 """
 
 RETURN = r"""
@@ -65,45 +73,38 @@ session_cookie:
   description: The session cookie used for further authenticated requests.
   returned: success
   type: str
-  sample: "semaphore_session=abc123xyz;"
+  sample: "semaphore=abc123xyz;"
 """
 
+from ..module_utils.semaphore_api import exit_check_mode
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            username=dict(type='str', required=True),
-            password=dict(type='str', required=True, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        supports_check_mode=True
+    api = Semaphore(
+        {
+            "username": {"type": "str", "required": True},
+            "password": {"type": "str", "required": True, "no_log": True},
+            "method": {"type": "str", "choices": ["password", "ldap"]},
+            "provider": {"type": "str"},
+        },
+        authenticated=False,
+        sensitive=True,
     )
+    p = api.params
+    if p["provider"] is not None and (p["method"] != "ldap" or not p["provider"].strip()):
+        api.module.fail_json(msg="A non-empty provider requires method=ldap.")
+    if api.module.check_mode:
+        exit_check_mode(api.module)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    username = module.params["username"]
-    password = module.params["password"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/auth/login"
-    payload = {
-        "auth": username,
-        "password": password
-    }
-
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        _, status, cookie = semaphore_post(url, body=payload, validate_certs=validate_certs)
-        if status != 204:
-            module.fail_json(msg=f"Login failed, status: {status}")
-        module.exit_json(changed=False, session_cookie=cookie)
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    payload = {"auth": p["username"], "password": p["password"]}
+    payload.update({key: p[key] for key in ("method", "provider") if p[key] is not None})
+    _, status, headers = api.call("POST", "/auth/login", body=payload, headers={"Content-Type": "application/json"})
+    cookie = headers.get("Set-Cookie")
+    if status != 204 or not cookie:
+        api.module.fail_json(msg="Semaphore did not return a login session.", status=status)
+    api.module.exit_json(changed=False, session_cookie=cookie)
 
 
 if __name__ == "__main__":
     main()
-

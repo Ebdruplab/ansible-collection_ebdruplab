@@ -4,6 +4,7 @@
 # MIT License
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_schedule import schedule_payload
 from ..module_utils.semaphore_api import semaphore_put, semaphore_get, get_auth_headers, exit_check_mode
 import json
 
@@ -37,7 +38,9 @@ options:
     required: true
   schedule:
     description:
-      - Dictionary containing the updated schedule fields.
+      - Dictionary of changes. Omitted schedule fields are preserved.
+      - Supports C(name), C(template_id), C(active), C(type), C(cron_format), C(run_at), C(delete_after_run), C(repository_id) and C(task_params).
+      - Use C(type=cron) and supply C(cron_format) to convert a one-time schedule to a recurring schedule.
     type: dict
     required: true
   session_cookie:
@@ -113,7 +116,6 @@ def main():
     host = module.params["host"].rstrip("/")
     port = module.params["port"]
     validate_certs = module.params["validate_certs"]
-    schedule_data = module.params["schedule"]
 
     try:
         project_id = int(module.params["project_id"])
@@ -129,19 +131,17 @@ def main():
     )
     headers["Content-Type"] = "application/json"
 
-    payload = {
-        "id": schedule_id,
-        "project_id": project_id,
-        "name": str(schedule_data.get("name")),
-        "cron_format": str(schedule_data.get("cron_format")),
-        "template_id": int(schedule_data.get("template_id")),
-        "active": bool(schedule_data.get("active", True)),
-    }
-
     try:
+        existing, status, _ = semaphore_get(url, headers=headers, validate_certs=validate_certs)
+        if status != 200:
+            module.fail_json(msg=f"Failed to load schedule: HTTP {status}", status=status)
+        current = json.loads(existing)
+        payload = schedule_payload(module, current)
+        if all(current.get(key) == value for key, value in payload.items()):
+            module.exit_json(changed=False, updated=False, schedule=current, status=status)
         body = json.dumps(payload).encode("utf-8")
         if module.check_mode:
-            exit_check_mode(module)
+            exit_check_mode(module, planned={"project_id": project_id, "name": payload["name"]})
 
         _, put_status, _ = semaphore_put(
             url,

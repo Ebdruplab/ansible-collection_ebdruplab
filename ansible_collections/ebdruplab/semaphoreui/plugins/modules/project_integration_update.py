@@ -50,9 +50,12 @@ options:
           - New human-readable name for the integration.
         type: str
       template_id:
-        description:
-          - ID of the template to run when this integration triggers.
+        description: Task template to trigger. Mutually exclusive with C(workflow_id).
         type: int
+      workflow_id:
+        description: Workflow to trigger on a workflow-enabled server.
+        type: int
+        version_added: "5.0.0"
       auth_method:
         description:
           - Authentication method (must match UI label exactly).
@@ -207,9 +210,11 @@ def main():
             integration=dict(
                 type="dict",
                 required=True,
+                mutually_exclusive=[["template_id", "workflow_id"]],
                 options=dict(
                     name=dict(type="str", required=False),
                     template_id=dict(type="int", required=False),
+                    workflow_id=dict(type="int"),
                     auth_method=dict(type="str", required=False, choices=auth_choices),
                     auth_header=dict(type="str", required=False),
                     auth_secret_id=dict(type="int", required=False),
@@ -259,7 +264,9 @@ def main():
         payload.pop("auth_header", None)
 
     # Normalize task_params if provided
-    if "task_params" in payload:
+    if payload.get("workflow_id") is not None:
+        payload.pop("task_params", None)
+    elif "task_params" in payload:
         payload["task_params"] = _normalize_task_params(payload.get("task_params"))
 
     url = f"{host}:{port}/api/project/{project_id}/integrations/{integration_id}"

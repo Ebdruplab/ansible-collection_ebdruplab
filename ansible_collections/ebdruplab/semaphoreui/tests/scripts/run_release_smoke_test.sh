@@ -48,6 +48,8 @@ container_id=$(docker run --name "${CONTAINER_NAME}" \
   -e SEMAPHORE_ADMIN_PASSWORD=changeme \
   -e SEMAPHORE_ADMIN_NAME=Admin \
   -e SEMAPHORE_ADMIN_EMAIL=admin@localhost \
+  -e SEMAPHORE_TOTP_ENABLED=true \
+  -e SEMAPHORE_TOTP_ALLOW_RECOVERY=true \
   -d "${SEMAPHORE_IMAGE}")
 
 for _ in $(seq 1 30); do
@@ -81,6 +83,10 @@ echo "Running project create and update idempotency test"
 ansible-playbook -i 'localhost,' --connection=local \
   "${COLLECTION_DIR}/tests/integration/project_create/tasks/test_project_create.yml"
 
+echo "Running endpoint and WebSocket integration tests"
+ansible-playbook -i 'localhost,' --connection=local \
+  "${COLLECTION_DIR}/tests/integration/endpoints/tasks/test_endpoints.yml"
+
 echo "Running direct environment create, update, rename, and cleanup test"
 ansible-playbook -i 'localhost,' --connection=local \
   "${COLLECTION_DIR}/tests/integration/project_environments/tasks/test_project_environments.yml"
@@ -89,5 +95,15 @@ echo "Running live project deploy and backup smoke test"
 ansible-playbook -i 'localhost,' --connection=local \
   -e "project_backup_output_dir=${WORK_DIR}/backup" \
   "${COLLECTION_DIR}/roles/project_backup/tests/test.yml"
+
+echo "Running sign-in and authenticator integration tests"
+# On v2.18.12 an expired session still references its user in SQLite.
+cleanup_with_container=false
+if [[ "${SEMAPHORE_IMAGE}" == *:v2.18.12 && "${SEMAPHORE_DB_DIALECT}" == sqlite ]]; then
+  cleanup_with_container=true
+fi
+ansible-playbook -i 'localhost,' --connection=local \
+  -e "semaphore_cleanup_with_container=${cleanup_with_container}" \
+  "${COLLECTION_DIR}/tests/integration/authentication/tasks/test_authentication.yml"
 
 echo "Release smoke test passed."

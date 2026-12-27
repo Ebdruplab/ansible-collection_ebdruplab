@@ -1,5 +1,5 @@
 ---
-- name: Test update template
+- name: Test reading a single template
   hosts: localhost
   gather_facts: false
   vars:
@@ -68,7 +68,7 @@
           ssh_key_id: "{{ created_key.key.id }}"
       register: created_inventory
 
-    - name: Create a template to update
+    - name: Create a template to read
       ebdruplab.semaphoreui.project_template_create:
         host: "{{ semaphore_host }}"
         port: "{{ semaphore_port }}"
@@ -86,33 +86,22 @@
           survey_vars: []
       register: created_template
 
-    - name: Update the template
-      ebdruplab.semaphoreui.project_template_update:
+    - name: Fetch the single template
+      ebdruplab.semaphoreui.project_template_get:
         host: "{{ semaphore_host }}"
         port: "{{ semaphore_port }}"
         session_cookie: "{{ login_result.session_cookie }}"
         project_id: "{{ created_project.project.id }}"
         template_id: "{{ created_template.template.id }}"
-        template:
-          id: "{{ created_template.template.id }}"
-          name: "Updated Template"
-          app: "ansible"
-          playbook: "deploy.yml"
-          inventory_id: "{{ created_inventory.inventory.id }}"
-          repository_id: "{{ created_repository.repository.id }}"
-          environment_id: null
-          description: "Updated Description"
-          git_branch: "main"
-          type: "job"
-          arguments: "[]"
-          autorun: true
-          allow_override_args_in_task: false
-          survey_vars: []
-      register: update_result
+      register: retrieved
 
-    - name: Show update result
-      ansible.builtin.debug:
-        var: update_result
+    - name: Verify the template fields
+      ansible.builtin.assert:
+        that:
+          - retrieved is not changed
+          - retrieved.template.id == created_template.template.id
+          - retrieved.template.name == "Test Template"
+          - retrieved.template.playbook == "site.yml"
 
     - name: Delete template
       ebdruplab.semaphoreui.project_template_delete:

@@ -100,7 +100,7 @@ def main():
     validate_certs = module.params["validate_certs"]
     last_only = module.params["last_only"]
 
-    endpoint = "/events/last" if last_only else "/api/events"
+    endpoint = "/api/events/last" if last_only else "/api/events"
     url = f"{host}:{port}{endpoint}"
 
     headers = get_auth_headers(

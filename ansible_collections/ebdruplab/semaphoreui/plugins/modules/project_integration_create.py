@@ -13,7 +13,7 @@ module: project_integration_create
 short_description: Create a Semaphore project integration
 version_added: "2.0.0"
 description:
-  - "Creates an integration under a Semaphore project that triggers a template."
+  - "Creates an integration under a Semaphore project that triggers a template or workflow. Supply exactly one target."
   - "Auth methods can be provided as UI labels (e.g. C(GitHub Webhooks)) or API slugs (e.g. C(github_webhooks), C(github))."
   - "C(auth_header) applies only to C(Token) and C(HMAC); defaults to C(token) for Token and C(X-Hub-Signature-256) for HMAC if omitted."
   - "C(searchable) is always sent as C(false)."
@@ -46,10 +46,12 @@ options:
         type: str
         required: true
       template_id:
-        description:
-          - "ID of the template to trigger when the integration matches."
+        description: Task template to trigger. Mutually exclusive with C(workflow_id).
         type: int
-        required: true
+      workflow_id:
+        description: Workflow to trigger on a workflow-enabled server.
+        type: int
+        version_added: "5.0.0"
       auth_method:
         description:
           - "Authentication method to use (UI label or API slug)."
@@ -246,9 +248,12 @@ def main():
             integration=dict(
                 type="dict",
                 required=True,
+                required_one_of=[["template_id", "workflow_id"]],
+                mutually_exclusive=[["template_id", "workflow_id"]],
                 options=dict(
                     name=dict(type="str", required=True),
-                    template_id=dict(type="int", required=True),
+                    template_id=dict(type="int"),
+                    workflow_id=dict(type="int"),
                     auth_method=dict(type="str", required=False,
                                      choices=list(AUTH_MAP.keys()) + list(AUTH_SLUGS.keys())),
                     auth_header=dict(type="str", required=False),
@@ -299,7 +304,10 @@ def main():
         integ.pop("auth_header", None)
 
     # Task params with enforced defaults + pass-through
-    integ["task_params"] = _normalize_task_params(integ.get("task_params"))
+    if integ.get("workflow_id") is not None:
+        integ.pop("task_params", None)
+    else:
+        integ["task_params"] = _normalize_task_params(integ.get("task_params"))
 
     # Endpoint
     url = f"{host}:{port}/api/project/{project_id}/integrations"

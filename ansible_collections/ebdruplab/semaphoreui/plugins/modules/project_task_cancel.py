@@ -34,6 +34,11 @@ options:
       - ID of the task to cancel.
     type: int
     required: true
+  force:
+    description: Force the task to stop.
+    type: bool
+    default: false
+    version_added: "5.0.0"
   session_cookie:
     description:
       - Session cookie for authentication (optional if api_token is used).
@@ -85,6 +90,7 @@ def main():
             port=dict(type='int', required=True),
             project_id=dict(type='int', required=True),
             task_id=dict(type='int', required=True),
+            force=dict(type='bool', default=False),
             session_cookie=dict(type='str', required=False, no_log=True),
             api_token=dict(type='str', required=False, no_log=True),
             validate_certs=dict(type='bool', default=True),
@@ -99,7 +105,7 @@ def main():
     task_id = module.params["task_id"]
     validate_certs = module.params["validate_certs"]
 
-    url = f"{host}:{port}/api/project/{project_id}/tasks/{task_id}/cancel"
+    url = f"{host}:{port}/api/project/{project_id}/tasks/{task_id}/stop"
 
     headers = get_auth_headers(
         session_cookie=module.params.get("session_cookie"),
@@ -108,13 +114,12 @@ def main():
     headers["Content-Type"] = "application/json"
 
     try:
-        # Semaphore expects an empty JSON object, not null
         if module.check_mode:
             exit_check_mode(module)
 
         response_body, status, _ = semaphore_post(
             url=url,
-            body=b"{}",
+            body={"force": module.params["force"]},
             headers=headers,
             validate_certs=validate_certs
         )

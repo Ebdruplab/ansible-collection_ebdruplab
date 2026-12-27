@@ -10,10 +10,11 @@ import json
 DOCUMENTATION = r"""
 ---
 module: user_get
-short_description: Fetch details of the logged-in user
+short_description: Get the current user or a specific user by ID
 version_added: "1.0.0"
 description:
-  - Retrieves information about the currently authenticated user in Semaphore.
+  - Defaults to the authenticated user. Supply O(user_id) to look up another user.
+  - Use C(no_log=true) because a full profile may include authenticator enrollment secrets.
 options:
   host:
     description:
@@ -25,6 +26,10 @@ options:
       - Port where the Semaphore API is accessible (e.g., 3000).
     type: int
     required: true
+  user_id:
+    description: User ID to look up instead of the current profile.
+    type: int
+    version_added: "5.0.0"
   session_cookie:
     description:
       - Session cookie used for authentication.
@@ -52,11 +57,12 @@ EXAMPLES = r"""
     host: http://localhost
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"
+  no_log: true
 """
 
 RETURN = r"""
 user:
-  description: Details about the authenticated user.
+  description: Details for the requested user.
   type: dict
   returned: success
 """
@@ -64,6 +70,7 @@ user:
 def main():
     module = AnsibleModule(
         argument_spec=dict(
+            user_id=dict(type='int'),
             host=dict(type='str', required=True),
             port=dict(type='int', required=True),
             session_cookie=dict(type='str', required=False, no_log=True),
@@ -78,7 +85,8 @@ def main():
     port = module.params["port"]
     validate_certs = module.params["validate_certs"]
 
-    url = f"{host}:{port}/api/user"
+    user_id = module.params["user_id"]
+    url = f"{host}:{port}/api/user" if user_id is None else f"{host}:{port}/api/users/{user_id}"
 
     headers = get_auth_headers(
         session_cookie=module.params.get("session_cookie"),
