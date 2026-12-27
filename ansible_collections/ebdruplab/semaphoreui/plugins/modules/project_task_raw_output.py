@@ -45,7 +45,7 @@ options:
     default: true
     description: Whether to validate TLS certificates.
 author:
-  - Kristian Ebdrup (@kris9854)
+  - "Kristian Ebdrup (@kris9854)"
 '''
 
 EXAMPLES = r'''
