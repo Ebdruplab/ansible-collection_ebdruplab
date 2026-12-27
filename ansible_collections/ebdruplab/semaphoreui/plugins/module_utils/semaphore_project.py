@@ -16,3 +16,20 @@ def plan_project_update(current, desired, project_id):
     payload.update(after)
     payload["id"] = project_id
     return before, after, payload
+
+
+def membership_roles(module):
+    """Support the legacy display labels and the API's list of exact role slugs."""
+    user = module.params["user"]
+    if user.get("roles") is not None:
+        roles = user["roles"]
+        if not roles or any(not slug.strip() for slug in roles):
+            module.fail_json(msg="user.roles must be a non-empty list of role slugs.")
+        return {"roles": roles}
+
+    role = (user.get("role") or "").strip().lower().replace("-", " ").replace("_", " ")
+    if role in ("task runner", "taskrunner"):
+        role = "task_runner"
+    if role not in ("owner", "manager", "task_runner", "guest"):
+        module.fail_json(msg="Choose Owner, Manager, Task Runner or Guest, or supply user.roles with role slugs.")
+    return {"role": role}

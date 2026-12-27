@@ -1,0 +1,224 @@
+---
+# Run against a disposable local server. Requires project creation privileges.
+- name: Exercise the extended Semaphore API with a session cookie
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    semaphore_host: "http://127.0.0.1"
+    semaphore_port: 3000
+  tasks:
+    - name: Discover sign-in methods
+      ebdruplab.semaphoreui.login_info:
+        host: "{{ semaphore_host }}"
+        port: "{{ semaphore_port }}"
+      register: methods
+
+    - name: Log in to the disposable server
+      ebdruplab.semaphoreui.login:
+        host: "{{ semaphore_host }}"
+        port: "{{ semaphore_port }}"
+        username: "{{ lookup('env', 'ebdruplab_integration_test_USER') | default('admin', true) }}"
+        password: "{{ lookup('env', 'ebdruplab_integration_test_PW') | default('changeme', true) }}"
+      register: login
+      no_log: true
+
+    - name: Test the session endpoints
+      module_defaults:
+        group/ebdruplab.semaphoreui.api:
+          host: "{{ semaphore_host }}"
+          port: "{{ semaphore_port }}"
+          session_cookie: "{{ login.session_cookie }}"
+      block:
+        - name: Check that the API upgrades the connection
+          ebdruplab.semaphoreui.websocket_status:
+          register: ws
+
+        - name: Fetch recent events through the last_only option
+          ebdruplab.semaphoreui.events:
+            last_only: true
+          register: events
+
+        - name: Read current user
+          ebdruplab.semaphoreui.user_get:
+          register: caller
+
+        - name: Look up a user by ID
+          ebdruplab.semaphoreui.user_get:
+            user_id: "{{ caller.user.id }}"
+          register: profile
+
+        - name: Create a project with fixtures
+          ebdruplab.semaphoreui.project_create:
+            state: create
+            name: "API test {{ 1000000000 | random }}"
+            demo: true
+          register: created
+
+        - name: Read project member
+          ebdruplab.semaphoreui.project_user_get:
+            project_id: "{{ created.project.id }}"
+            user_id: "{{ caller.user.id }}"
+          register: member
+
+        - name: List templates
+          ebdruplab.semaphoreui.project_template_list:
+            project_id: "{{ created.project.id }}"
+          register: templates
+
+        - name: Select a template and project
+          ansible.builtin.set_fact:
+            project_id: "{{ created.project.id }}"
+            template_id: "{{ templates.templates[0].id }}"
+
+        - name: Fetch the single template
+          ebdruplab.semaphoreui.project_template_get:
+            project_id: "{{ project_id }}"
+            template_id: "{{ template_id }}"
+          register: before
+
+        - name: Preview a description change
+          ebdruplab.semaphoreui.project_template_description_update: &edit
+            project_id: "{{ project_id }}"
+            template_id: "{{ template_id }}"
+            description: test changes
+          check_mode: true
+          register: preview
+
+        - name: Apply the same change
+          ebdruplab.semaphoreui.project_template_description_update: *edit
+          register: applied
+
+        - name: Repeat the update
+          ebdruplab.semaphoreui.project_template_description_update: *edit
+          register: repeated
+
+        - name: Read the updated template
+          ebdruplab.semaphoreui.project_template_get:
+            project_id: "{{ project_id }}"
+            template_id: "{{ template_id }}"
+          register: after
+
+        - name: Check validation of an invalid cron expression
+          ebdruplab.semaphoreui.project_schedule_validate:
+            project_id: "{{ project_id }}"
+            cron_format: invalid
+          register: invalid
+          check_mode: true
+          failed_when: invalid.status != 400
+
+        - name: Configure a disabled schedule
+          ebdruplab.semaphoreui.project_schedule_create:
+            project_id: "{{ project_id }}"
+            schedule:
+              template_id: "{{ template_id }}"
+              name: Test schedule
+              active: false
+              cron_format: "0 0 1 1 *"
+          register: schedule
+
+        - name: Change only the schedule name
+          ebdruplab.semaphoreui.project_schedule_update:
+            project_id: "{{ project_id }}"
+            schedule_id: "{{ schedule.schedule.id }}"
+            schedule:
+              name: New name
+          register: renamed
+
+        - name: Create a test integration
+          ebdruplab.semaphoreui.project_integration_create:
+            project_id: "{{ project_id }}"
+            integration:
+              template_id: "{{ template_id }}"
+              name: Integration test
+          register: hook
+
+        - name: Create a header matcher
+          ebdruplab.semaphoreui.project_integration_matcher_create:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            matcher:
+              name: Check branch
+              match_type: header
+              method: equals
+              key: X-Branch
+              value: main
+          register: matcher
+
+        - name: Read a single matcher
+          ebdruplab.semaphoreui.project_integration_matcher_get:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            matcher_id: "{{ matcher.matcher.id }}"
+          register: single
+
+        - name: Read the legacy matcher list
+          ebdruplab.semaphoreui.project_integration_matcher_get:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+          register: all_matchers
+
+        - name: Create a value extractor
+          ebdruplab.semaphoreui.project_integration_extraction_value_create:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            value:
+              name: Branch
+              key: branch
+              variable: branch
+          register: extractor
+
+        - name: Read a single value extractor
+          ebdruplab.semaphoreui.project_integration_extraction_value_get:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            value_id: "{{ extractor.extracted_value.id }}"
+          register: value
+
+        - name: Generate a webhook alias
+          ebdruplab.semaphoreui.project_integration_alias:
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            operation: create
+          register: generated
+          no_log: true
+
+        - name: Remove the webhook alias
+          ebdruplab.semaphoreui.project_integration_alias: &remove
+            project_id: "{{ project_id }}"
+            integration_id: "{{ hook.integration.id }}"
+            operation: delete
+            alias_id: "{{ generated.alias.id }}"
+          register: removed
+
+        - name: Confirm the alias has already been removed
+          ebdruplab.semaphoreui.project_integration_alias: *remove
+          register: already_removed
+
+        - name: Verify the API responses and idempotent writes
+          ansible.builtin.assert:
+            that:
+              - methods.login is mapping
+              - ws.reachable and ws.status == 101
+              - events.events is sequence
+              - profile.user.id == member.user.id
+              - before.template.id == after.template.id
+              - preview is changed
+              - applied is changed
+              - repeated is not changed
+              - after.template.description == "test changes"
+              - renamed.schedule.name == "New name"
+              - renamed.schedule.cron_format == schedule.schedule.cron_format
+              - not renamed.schedule.active
+              - single.matcher.id == all_matchers.matchers[0].id
+              - value.value.id == extractor.extracted_value.id
+              - removed is changed
+              - already_removed is not changed
+      always:
+        - name: Remove the temporary project
+          ebdruplab.semaphoreui.project_delete:
+            project_id: "{{ created.project.id }}"
+          when: created.project.id is defined
+
+        - name: Close the test session
+          ebdruplab.semaphoreui.logout:

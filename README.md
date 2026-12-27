@@ -48,7 +48,7 @@ smoke test against a disposable local Docker instance. Set the version to
 the one in that branch's `galaxy.yml`.
 
 ```bash
-version=4.1.0
+version=5.0.0
 bash ansible_collections/ebdruplab/semaphoreui/tests/scripts/run_release_smoke_test.sh
 ansible-playbook -i localhost, scripts/pb-build_and_publish.yml --tags build -e "expected_version=$version"
 ```

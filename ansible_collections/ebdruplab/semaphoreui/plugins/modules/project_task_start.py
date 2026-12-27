@@ -33,7 +33,8 @@ options:
   task:
     description:
       - Dictionary with task options.
-      - Must include C(template_id), C(inventory_id), C(repository_id), and C(environment_id).
+      - Specify C(template_id) or, on servers supporting name lookup, C(template_name).
+      - Additional numeric overrides such as C(inventory_id) are optional.
       - Optional fields include C(debug), C(override_args), and C(start_version).
     type: dict
     required: true
@@ -67,9 +68,6 @@ EXAMPLES = r"""
     project_id: 123
     task:
       template_id: 1
-      inventory_id: 1
-      repository_id: 1
-      environment_id: 1
       debug: true
       override_args: ""
       start_version: ""
@@ -104,15 +102,15 @@ def main():
     api_token = module.params.get("api_token")
     task = module.params["task"]
 
-    # Validate and coerce numeric fields
-    try:
-        project_id = int(module.params["project_id"])
-        for field in ["template_id", "inventory_id", "repository_id", "environment_id"]:
-            if field not in task or task[field] is None:
-                module.fail_json(msg=f"Missing required task field: {field}")
-            task[field] = int(task[field])
-    except Exception as e:
-        module.fail_json(msg=f"Invalid numeric value in task: {e}")
+    project_id = module.params["project_id"]
+    if task.get("template_id") is None and not str(task.get("template_name") or "").strip():
+        module.fail_json(msg="Supply task.template_id or task.template_name.")
+    for field in ("template_id", "inventory_id", "repository_id", "environment_id"):
+        if task.get(field) is not None:
+            try:
+                task[field] = int(task[field])
+            except (TypeError, ValueError):
+                module.fail_json(msg=f"Invalid numeric task field: {field}")
 
     url = f"{host}:{port}/api/project/{project_id}/tasks"
 
@@ -122,7 +120,7 @@ def main():
     try:
         payload = json.dumps(task).encode("utf-8")
         if module.check_mode:
-            exit_check_mode(module)
+            exit_check_mode(module, planned={"project_id": project_id, "template_id": task.get("template_id")})
 
         response_body, status, _ = semaphore_post(
             url,

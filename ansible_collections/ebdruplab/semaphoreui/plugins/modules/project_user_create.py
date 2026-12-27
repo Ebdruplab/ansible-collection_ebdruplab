@@ -4,6 +4,7 @@
 # MIT License (https://opensource.org/licenses/MIT)
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_project import membership_roles
 from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
 import json
 
@@ -14,7 +15,7 @@ short_description: Link a user to a Semaphore project with a role
 version_added: "2.0.0"
 description:
   - Adds an existing user to a project with a specific role.
-  - Accepted roles match the UI labels (Owner, Manager, Task Runner, Guest).
+  - Supply one built-in role label or a list of role slugs.
 options:
   host:
     description:
@@ -43,10 +44,13 @@ options:
         type: int
         required: true
       role:
-        description:
-          - Project role label. Allowed values are C(Owner), C(Manager), C(Task Runner), C(Guest).
+        description: Built-in label such as Owner, Manager, Task Runner or Guest. Mutually exclusive with C(roles).
         type: str
-        required: true
+      roles:
+        description: Non-empty list of exact role slugs. Requires a server with multiple-role support.
+        type: list
+        elements: str
+        version_added: "5.0.0"
   session_cookie:
     description:
       - Session cookie for authentication. Use this or C(api_token).
@@ -103,25 +107,6 @@ user:
   returned: success
 """
 
-def _normalize_role(module, role):
-    """
-    Normalize UI roles to API values: owner | manager | task_runner | guest.
-    Accepts case-insensitive and -, _, or space for 'Task Runner'.
-    """
-    if not isinstance(role, str) or not role.strip():
-        module.fail_json(msg="user.role must be a non-empty string.")
-
-    v = role.strip().lower().replace("-", " ").replace("_", " ")
-    if v == "owner":
-        return "owner"
-    if v == "manager":
-        return "manager"
-    if v in ("task runner", "taskrunner"):
-        return "task_runner"
-    if v == "guest":
-        return "guest"
-
-    module.fail_json(msg="Invalid role '%s'. Allowed: Owner, Manager, Task Runner, Guest." % role)
 
 def main():
     module = AnsibleModule(
@@ -132,9 +117,12 @@ def main():
             user=dict(
                 type="dict",
                 required=True,
+                mutually_exclusive=[["role", "roles"]],
+                required_one_of=[["role", "roles"]],
                 options=dict(
                     user_id=dict(type="int", required=True),
-                    role=dict(type="str", required=True),
+                    role=dict(type="str"),
+                    roles=dict(type="list", elements="str"),
                 ),
             ),
             session_cookie=dict(type="str", required=False, no_log=True),
@@ -150,7 +138,6 @@ def main():
     project_id = module.params["project_id"]
     user = module.params["user"] or {}
     user_id = user.get("user_id")
-    role = _normalize_role(module, user.get("role"))
 
     url = f"{host}:{port}/api/project/{project_id}/users"
     headers = get_auth_headers(
@@ -160,7 +147,7 @@ def main():
     headers["Content-Type"] = "application/json"
     headers.setdefault("Accept", "application/json")
 
-    payload = {"user_id": int(user_id), "role": role}
+    payload = dict(membership_roles(module), user_id=user_id)
 
     try:
         body = json.dumps(payload).encode("utf-8")

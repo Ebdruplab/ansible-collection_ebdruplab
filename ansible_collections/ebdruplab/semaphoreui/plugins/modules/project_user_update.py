@@ -4,6 +4,7 @@
 # MIT License (https://opensource.org/licenses/MIT)
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_project import membership_roles
 from ..module_utils.semaphore_api import semaphore_put, get_auth_headers, exit_check_mode
 import json
 
@@ -37,9 +38,13 @@ options:
     required: true
     suboptions:
       role:
-        description: Project role for the user. One of "Owner", "Manager", "Task Runner", or "Guest".
+        description: Built-in label such as Owner, Manager, Task Runner or Guest. Mutually exclusive with C(roles).
         type: str
-        required: true
+      roles:
+        description: Non-empty list of exact role slugs. Requires a server with multiple-role support.
+        type: list
+        elements: str
+        version_added: "5.0.0"
   session_cookie:
     description: Session cookie for authentication. Use this or api_token.
     type: str
@@ -91,26 +96,6 @@ changed:
   returned: always
 """
 
-def _normalize_role(module, role):
-    """
-    Accept UI role labels (Owner, Manager, Task Runner, Guest) in any case.
-    Normalize to API values: owner | manager | task_runner | guest.
-    Also accept "task_runner", "task runner", "taskrunner".
-    """
-    if not isinstance(role, str) or not role.strip():
-        module.fail_json(msg="user.role must be a non-empty string.")
-
-    v = role.strip().lower().replace("_", " ").replace("-", " ")
-    if v == "owner":
-        return "owner"
-    if v == "manager":
-        return "manager"
-    if v in ("task runner", "taskrunner"):
-        return "task_runner"
-    if v == "guest":
-        return "guest"
-
-    module.fail_json(msg="Invalid role '%s'. Allowed: Owner, Manager, Task Runner, Guest." % role)
 
 def main():
     module = AnsibleModule(
@@ -122,8 +107,11 @@ def main():
             user=dict(
                 type="dict",
                 required=True,
+                mutually_exclusive=[["role", "roles"]],
+                required_one_of=[["role", "roles"]],
                 options=dict(
-                    role=dict(type="str", required=True),
+                    role=dict(type="str"),
+                    roles=dict(type="list", elements="str"),
                 ),
             ),
             session_cookie=dict(type="str", required=False, no_log=True),
@@ -138,9 +126,7 @@ def main():
     port = module.params["port"]
     project_id = module.params["project_id"]
     user_id = module.params["user_id"]
-    raw_role = (module.params["user"] or {}).get("role")
-
-    role = _normalize_role(module, raw_role)
+    payload = membership_roles(module)
 
     url = f"{host}:{port}/api/project/{project_id}/users/{user_id}"
     headers = get_auth_headers(
@@ -151,7 +137,7 @@ def main():
     headers.setdefault("Accept", "application/json")
 
     try:
-        body = json.dumps({"role": role}).encode("utf-8")
+        body = json.dumps(payload).encode("utf-8")
         if module.check_mode:
             exit_check_mode(module)
 

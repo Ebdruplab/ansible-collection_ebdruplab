@@ -4,6 +4,7 @@
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
 from ansible.module_utils.basic import AnsibleModule
+from ..module_utils.semaphore_schedule import schedule_payload
 from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
 import json
 
@@ -13,7 +14,7 @@ module: project_schedule_create
 short_description: Create a schedule for a Semaphore project
 version_added: "1.0.0"
 description:
-  - Creates a new scheduled task (cron job) in a specified Semaphore project using a defined template.
+  - Creates a new recurring or one-time task in a specified Semaphore project using a defined template.
   - Requires authentication via session cookie or API token.
 options:
   host:
@@ -51,9 +52,23 @@ options:
     suboptions:
       cron_format:
         description:
-          - Cron expression defining when the schedule runs.
+          - Required for recurring schedules.
         type: str
-        required: true
+      type:
+        description: Use C(run_at) for a one-time schedule, or C(cron) for a recurring one.
+        type: str
+      run_at:
+        description: Future RFC 3339 timestamp on servers supporting one-time schedules.
+        type: str
+      delete_after_run:
+        description: Delete the schedule after it runs.
+        type: bool
+      repository_id:
+        description: Optional repository for change detection.
+        type: int
+      task_params:
+        description: Task overrides. Use C(no_log=true) when these contain secrets.
+        type: dict
       template_id:
         description:
           - ID of the template to be used when the schedule triggers.
@@ -118,7 +133,6 @@ def main():
     host = module.params["host"].rstrip("/")
     port = module.params["port"]
     project_id = module.params["project_id"]
-    schedule = module.params["schedule"]
     validate_certs = module.params["validate_certs"]
 
     url = f"{host}:{port}/api/project/{project_id}/schedules"
@@ -130,16 +144,10 @@ def main():
     headers["Content-Type"] = "application/json"
 
     try:
-        payload = {
-            "cron_format": str(schedule["cron_format"]),
-            "template_id": int(schedule["template_id"]),
-            "name": str(schedule["name"]),
-            "active": bool(schedule.get("active", True))
-        }
-
+        payload = schedule_payload(module)
         body = json.dumps(payload).encode("utf-8")
         if module.check_mode:
-            exit_check_mode(module)
+            exit_check_mode(module, planned={"project_id": project_id, "name": payload["name"]})
 
         response_body, status, _ = semaphore_post(
             url,

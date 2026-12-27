@@ -3,8 +3,15 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
+from base64 import b64encode
+import hashlib
+from http.client import HTTPConnection, HTTPSConnection, HTTPException
+import os
+import ssl
+from urllib.parse import urlsplit
+
+from ..module_utils.semaphore_api import get_auth_headers
+from ..module_utils.semaphore_endpoint import Semaphore, server_url
 
 DOCUMENTATION = r'''
 ---
@@ -12,31 +19,10 @@ module: websocket_status
 short_description: Check WebSocket support on the Semaphore server
 version_added: "1.0.0"
 description:
-  - Sends a GET request to the /ws endpoint to determine if WebSocket is reachable.
-  - Authentication is required as of Semaphore 2.x and above.
-options:
-  host:
-    description: Hostname or IP address (with protocol) of the Semaphore server.
-    type: str
-    required: true
-  port:
-    description: Port number where the Semaphore API is exposed.
-    type: int
-    required: true
-  session_cookie:
-    description: Session authentication cookie.
-    type: str
-    required: false
-    no_log: true
-  api_token:
-    description: API token for authentication.
-    type: str
-    required: false
-    no_log: true
-  validate_certs:
-    description: Whether to validate SSL/TLS certificates.
-    type: bool
-    default: true
+  - Verify the authenticated WebSocket upgrade handshake at C(/api/ws).
+extends_documentation_fragment:
+  - ebdruplab.semaphoreui.connection
+  - ebdruplab.semaphoreui.connection.auth
 author:
   - "Kristian Ebdrup (@kris9854)"
 '''
@@ -46,56 +32,64 @@ EXAMPLES = r'''
   ebdruplab.semaphoreui.websocket_status:
     host: http://localhost
     port: 3000
-    api_token: "abcd1234"
+    api_token: "{{ semaphore_api_token }}"
 '''
 
 RETURN = r'''
 reachable:
-  description: Whether the /ws endpoint responded with HTTP 200 OK.
+  description: Whether the API completed a valid WebSocket handshake.
   type: bool
   returned: always
 status:
-  description: HTTP status code from the GET request to /ws.
+  description: HTTP status code from the handshake. Expected 101.
   type: int
   returned: always
 '''
 
-def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
-    )
+def probe(params):
+    url = urlsplit(server_url(params) + "/ws")
+    kwargs = {"timeout": params["timeout"]}
+    if url.scheme == "https":
+        if not params["validate_certs"]:
+            kwargs["context"] = ssl._create_unverified_context()
+        conn = HTTPSConnection(url.hostname, url.port, **kwargs)
+    else:
+        conn = HTTPConnection(url.hostname, url.port, **kwargs)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/ws"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
+    nonce = b64encode(os.urandom(16)).decode("ascii")
+    headers = get_auth_headers(params["session_cookie"], params["api_token"])
+    headers.update({
+        "Connection": "Upgrade",
+        "Upgrade": "websocket",
+        "Sec-WebSocket-Key": nonce,
+        "Sec-WebSocket-Version": "13",
+    })
+    # RFC 6455 section 4.2.2. An ordinary HTTP 200 can be the UI fallback.
+    challenge = (nonce + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+    expected = b64encode(hashlib.sha1(challenge, usedforsecurity=False).digest()).decode("ascii")
     try:
-        _, status, _ = semaphore_get(
-            url, headers=headers, validate_certs=validate_certs
-        )
+        conn.request("GET", url.path, headers=headers)
+        with conn.getresponse() as response:
+            tokens = response.getheader("Connection", "").lower().split(",")
+            reachable = (
+                response.status == 101
+                and "upgrade" in (token.strip() for token in tokens)
+                and response.getheader("Upgrade", "").lower() == "websocket"
+                and response.getheader("Sec-WebSocket-Accept") == expected
+            )
+            return reachable, response.status
+    finally:
+        conn.close()
 
-        module.exit_json(changed=False, reachable=(status == 200), status=status)
 
-    except Exception as e:
-        module.fail_json(msg=str(e))
+def main():
+    api = Semaphore({})
+    try:
+        reachable, status = probe(api.params)
+    except (OSError, HTTPException, ValueError) as exc:
+        api.module.fail_json(msg=f"WebSocket handshake failed ({type(exc).__name__}).")
+    api.module.exit_json(changed=False, reachable=reachable, status=status)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

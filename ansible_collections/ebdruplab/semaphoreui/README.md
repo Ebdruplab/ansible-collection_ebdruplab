@@ -4,52 +4,141 @@ This Ansible collection provides modules for automating the management of [Semap
 
 ---
 
-## Features
-
-- **Login/logout** support with session cookies or API tokens
-- Full **project** lifecycle (create, update, delete, list, get)
-- Manage **templates** and **schedules**
-- CRUD operations for **inventories**, **repositories**, and **SSH/API keys**
-- Manage **tasks** (start, cancel, retrieve logs/output)
-- Create and control **environments** and **template variables**
-- Support for **user**, **project user** and **token** management
-- Role and view administration
-- Seamless integration with Semaphore’s REST API (v2+)
-
----
-
 ## Requirements
 
-- Ansible 2.16.0+
-- tested on semaphore UI version 2.14
+- Ansible Core 2.16 or later
+- A Semaphore UI server and credentials with permission for the chosen operations
 
----
+The release smoke tests run against SQLite. The [API coverage report](docs/API_COVERAGE.md)
+maps 156 modules to 252 of the 269 HTTP operations in Semaphore UI v2.20.26 and flags
+changes since v2.18.12. Some APIs require a particular edition or server configuration.
 
-## Included Modules
+## Try the example
+
+Run the [API example playbook](examples/semaphore_api.yml) from the root of this
+repository in Bash. Enter an existing API token at the prompt.
+
+```bash
+export ANSIBLE_COLLECTIONS_PATH="$PWD"
+export SEMAPHORE_HOST=http://127.0.0.1 SEMAPHORE_PORT=3000
+read -rsp 'Semaphore API token: ' SEMAPHORE_API_TOKEN && echo
+export SEMAPHORE_API_TOKEN
+example=ansible_collections/ebdruplab/semaphoreui/examples/semaphore_api.yml
+ansible-playbook -i localhost, "$example"
+```
+
+The default run reads your account and the first visible project, then shows
+recent events and template activity. Choose a project with `-e semaphore_project_id=42`.
+The playbook works in check mode for reads and starts no jobs.
+
+For a write demonstration, use an account with permission to create and delete
+projects. This creates a separate sample project, validates a cron expression,
+creates a disabled schedule, updates a template description, checks dependencies
+and removes the project in an `always` block. Run this on a test instance.
+
+```bash
+ansible-playbook -i localhost, "$example" -e semaphore_demo=true
+unset SEMAPHORE_API_TOKEN
+```
+
+## Included modules
 
 | Area | Modules |
-|------|---------|
-| **Auth** | `login`, `logout`, `ping` |
-| **Project** | `project_create`, `project_delete`, `project_update`, `project_get`, `project_list`, `project_backup`, `project_restore`, `project_events` |
-| **Template** | `project_template_create`, `project_template_update`, `project_template_list`, `project_template_delete` |
-| **Schedule** | `project_schedule_create`, `project_schedule_update`, `project_schedule_get`, `project_schedule_list`, `project_schedule_delete` |
-| **Task** | `project_task_start`, `project_task_get`, `project_task_list`, `project_task_output_get`, `project_task_logs`, `project_task_raw_output`, `project_task_cancel`, `project_task_delete` |
-| **Inventory** | `project_inventory_create`, `project_inventory_update`, `project_inventory_get`, `project_inventory_list`, `project_inventory_delete` |
-| **Repository** | `project_repository_create`, `project_repository_update`, `project_repository_get`, `project_repository_list`, `project_repository_delete` |
-| **Key** | `project_key_create`, `project_key_get`, `project_key_list`, `project_key_delete` |
-| **Environment** | `project_environment_create`, `project_environment_update`, `project_environment_get`, `project_environment_list`, `project_environment_delete` |
-| **Template Variables** | `project_template_variable_create`, `project_template_variable_update`, `project_template_variable_get`, `project_template_variable_list`, `project_template_variable_delete` |
-| **User Management** | `user_create`, `user_delete`, `user_get`, `user_list`, `user_update`, `user_password_update` |
-| **Project User Management** | `porject_user_create`, `porject_user_delete`, `porject_user_update`, `porject_user_list` |
-| **Tokens** | `user_token_create`, `user_token_delete`, `user_token_get` |
-| **Views & Roles** | `project_view_create`, `project_view_get`, `project_view_list`, `project_view_delete`, `project_role` |
-| **WebSocket Status** | `websocket_status` |
-
----
+|---|---|
+| Authentication | `login`, `login_info`, `login_status`, `login_verify`, `logout` |
+| Profile and identities | `user_get`, `user_options`, `user_identity`, `user_ldap_link`, `user_totp`, `user_token_create`, `user_token_get`, `user_token_delete` |
+| Service | `ping`, `info`, `events`, `events_last`, `websocket_status`, `metrics` |
+| Administration | `admin_info`, `audit_events`, `apps_list`, `app`, `cache_clear`, `cluster_info`, `cluster_tasks`, `system_options`, `subscription` |
+| Users and roles | `user_create`, `user_list`, `user_update`, `user_delete`, `user_password_update`, `global_permissions`, `global_role`, `user_global_permissions`, `user_global_role`, `role_manage`, `role_mapping` |
+| Runners | `runner`, `runner_tags`, `project_runner`, `project_runner_tags` |
+| Projects | `project_list`, `project_get`, `project_create`, `project_update`, `project_delete`, `project_backup`, `project_restore`, `project_leave`, `project_cache_clear`, `project_events`, `project_events_last`, `project_notification_test`, `project_stats`, `project_refs` |
+| Project membership | `project_role`, `project_role_list`, `project_role_manage`, `project_user_list`, `project_user_get`, `project_user_create`, `project_user_update`, `project_user_delete` |
+| Templates | `project_template_list`, `project_template_get`, `project_template_create`, `project_template_update`, `project_template_delete`, `project_template_description_update`, `project_template_inventory`, `project_template_permission`, `project_template_schedules`, `project_template_stop_all_tasks` |
+| Schedules | `project_schedule_list`, `project_schedule_get`, `project_schedule_validate`, `project_schedule_create`, `project_schedule_update`, `project_schedule_active`, `project_schedule_delete` |
+| Tasks | `global_task`, `project_task_start`, `project_task_list`, `project_tasks_list`, `project_task_history`, `project_task_get`, `project_task_confirm`, `project_task_reject`, `project_task_cancel`, `project_task_delete` |
+| Task diagnostics | `project_task_stages`, `project_task_ansible_hosts`, `project_task_ansible_errors`, `project_task_logs`, `project_task_output_get`, `project_task_raw_output` |
+| Views | `project_view_create`, `project_view_get`, `project_view_list`, `project_view_update`, `project_view_positions`, `project_view_templates`, `project_view_delete` |
+| Inventories and hosts | `project_inventory_list`, `project_inventory_get`, `project_inventory_create`, `project_inventory_update`, `project_inventory_delete`, `project_host_config` |
+| Repositories | `project_repository_list`, `project_repository_get`, `project_repository_create`, `project_repository_update`, `project_repository_delete`, `project_repository_branches`, `project_repository_playbooks` |
+| Keys and secret stores | `project_key_list`, `project_key_get`, `project_key_create`, `project_key_update`, `project_key_delete`, `project_secret_storage` |
+| Environments | `project_environment_list`, `project_environment_get`, `project_environment_create`, `project_environment_update`, `project_environment_delete`, `project_environment_sync` |
+| Integrations | `project_integration_list`, `project_integration_get`, `project_integration_create`, `project_integration_update`, `project_integration_delete`, `project_integration_alias`, `integration_trigger` |
+| Matchers | `project_integration_matcher_list`, `project_integration_matcher_get`, `project_integration_matcher_create`, `project_integration_matcher_update`, `project_integration_matcher_delete` |
+| Extraction values | `project_integration_extraction_value_list`, `project_integration_extraction_value_get`, `project_integration_extraction_value_create`, `project_integration_extraction_value_update`, `project_integration_extraction_value_delete` |
+| Extraction aliases | `project_integration_extraction_get`, `project_integration_extraction_create`, `project_integration_extraction_update`, `project_integration_extraction_delete` |
+| Workflows | `project_workflow`, `project_workflow_permission`, `project_workflow_run` |
+| Terraform | `project_terraform_alias`, `project_terraform_state` |
 
 ## Usage
 
-Example for how to use this.
+Use `module_defaults` to set credentials once per play. The [api action group](meta/runtime.yml)
+includes modules that accept both token and session authentication. For cookie
+authentication, replace `api_token` with `session_cookie` in the group defaults.
+Public endpoints, login, session checks, login verification, token creation,
+webhook triggers and metrics have their own authentication options.
+
+```yaml
+- name: Inspect project runners
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  module_defaults:
+    group/ebdruplab.semaphoreui.api:
+      host: https://semaphore.example.org
+      port: 443
+      api_token: "{{ lookup('env', 'SEMAPHORE_API_TOKEN') }}"
+  tasks:
+    - name: List runners in the project
+      ebdruplab.semaphoreui.project_runner:
+        project_id: 42
+        operation: list
+      register: project_runners
+      no_log: true
+```
+
+Related actions on one resource often share a module. For example, run
+`ansible-doc ebdruplab.semaphoreui.project_runner` to see how to get, create,
+update, disable or delete a runner and rotate its registration token. Use
+`no_log: true` for tasks that receive secrets or return sensitive data.
+
+### Completing a login with a second factor
+
+After `login`, the server may still require a one-time passcode. Check the cookie
+and complete the pending challenge before reusing that cookie in other modules.
+Keep passcodes as strings so leading zeros survive YAML parsing.
+
+```yaml
+- name: Check the session returned by login
+  ebdruplab.semaphoreui.login_status:
+    host: https://semaphore.example.org
+    port: 443
+    session_cookie: "{{ login_result.session_cookie }}"
+  register: session
+  failed_when: session.state | default('unauthenticated') == 'unauthenticated'
+
+- name: Complete the pending challenge
+  ebdruplab.semaphoreui.login_verify:
+    host: https://semaphore.example.org
+    port: 443
+    session_cookie: "{{ login_result.session_cookie }}"
+    passcode: "{{ semaphore_passcode }}"
+  when: session.state in ['totp_required', 'email_otp_required']
+  no_log: true
+```
+
+Use `user_totp` to enable an authenticator and fetch its QR image. Save the
+recovery code on first enrollment if the server provides one. Protect the
+image, code and any profile results with `no_log: true`.
+**Recovery removes the authenticator.** Use `login_verify` with
+`operation: recover` and `recovery_code` only for account recovery, then
+enroll a new authenticator.
+
+To link an LDAP identity, use `user_ldap_link` with the account owner's
+Semaphore session or token and LDAP credentials. Check mode previews the
+link without sending the LDAP password. Use `user_identity` to list or unlink
+identities. On servers that support provider selection, pass `method: ldap`
+and the same `provider` to `login`. For a local account changing its own
+password, pass `current_password` to `user_password_update`.
 
 ### Preventing duplicate projects and variable groups
 
