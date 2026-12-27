@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_integration_alias
 short_description: Manage project-wide or per-integration webhook aliases
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Omit O(integration_id) for project-wide aliases. Each create generates a new secret URL."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

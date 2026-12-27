@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: audit_events
 short_description: Read or export the instance audit log
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read or export the instance audit log."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

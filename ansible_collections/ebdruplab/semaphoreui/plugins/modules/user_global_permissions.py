@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_global_permissions
 short_description: Inspect effective global permissions for a user
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Inspect effective global permissions for a user using C(GET /users/{user_id}/global-permissions)."
 extends_documentation_fragment:

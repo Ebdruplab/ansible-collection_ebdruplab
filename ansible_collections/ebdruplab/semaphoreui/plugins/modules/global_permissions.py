@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: global_permissions
 short_description: List available global permission bits
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List available global permission bits using C(GET /global-roles/permissions)."
 extends_documentation_fragment:

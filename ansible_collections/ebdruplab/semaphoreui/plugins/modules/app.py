@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: app
 short_description: Read, configure, activate or remove a Semaphore application
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read, configure, activate or remove a Semaphore application."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

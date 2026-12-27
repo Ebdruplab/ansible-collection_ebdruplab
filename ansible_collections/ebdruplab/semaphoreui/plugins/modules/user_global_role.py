@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_global_role
 short_description: List, assign or remove global roles for a user
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Requires global role support. Removal uses an assignment ID, not the role ID."
   - "Required parameters by operation are listed below."

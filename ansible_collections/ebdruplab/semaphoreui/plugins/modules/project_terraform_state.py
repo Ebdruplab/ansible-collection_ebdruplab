@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_terraform_state
 short_description: Read or remove stored Terraform state versions
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Requires Terraform state support. State data may contain unencrypted secrets. A delete permanently removes a state version."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_task_ansible_hosts
 short_description: List Ansible hosts for a task
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List Ansible hosts for a task using C(GET /project/{project_id}/tasks/{task_id}/ansible/hosts)."
 extends_documentation_fragment:

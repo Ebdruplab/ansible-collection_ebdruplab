@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_stats
 short_description: Read daily task statistics for a project or template
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read daily task statistics for a project or template."
 extends_documentation_fragment:

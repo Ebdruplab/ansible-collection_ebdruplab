@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_template_inventory
 short_description: Attach, detach or select a default template inventory
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Checks the current association before writing. Some applications require attachment before selecting a default."
 extends_documentation_fragment:

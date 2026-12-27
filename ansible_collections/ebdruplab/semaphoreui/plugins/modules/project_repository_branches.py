@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_repository_branches
 short_description: List remote Git branches for a repository
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List remote Git branches for a repository using C(GET /project/{project_id}/repositories/{repository_id}/branches)."
 extends_documentation_fragment:

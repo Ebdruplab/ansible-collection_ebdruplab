@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: login_status
 short_description: Check whether a Semaphore session needs a second factor
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - Check the session cookie returned by M(ebdruplab.semaphoreui.login).
   - A pending challenge or expired session returns a state and HTTP 401.

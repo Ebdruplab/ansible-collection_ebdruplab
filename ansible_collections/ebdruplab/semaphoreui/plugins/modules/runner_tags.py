@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: runner_tags
 short_description: List global runner tags
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List global runner tags using C(GET /runner_tags)."
 extends_documentation_fragment:

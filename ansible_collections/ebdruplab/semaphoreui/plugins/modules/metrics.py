@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: metrics
 short_description: Fetch Prometheus metrics with dedicated HTTP Basic credentials
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Enable metrics and configure the metrics credentials on Semaphore. API tokens do not authenticate this endpoint."
 extends_documentation_fragment:

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_identity
 short_description: List or unlink external identities for a user
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List or unlink external identities for a user."
   - "Required parameters by operation are listed below."

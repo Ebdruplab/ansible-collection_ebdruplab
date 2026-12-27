@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_view_positions
 short_description: Set board view positions
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Set board view positions."
 extends_documentation_fragment:

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_notification_test
 short_description: Send a test notification for a project
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Send a test notification for a project using C(POST /project/{project_id}/notifications/test)."
   - "This action runs once per invocation outside check mode."

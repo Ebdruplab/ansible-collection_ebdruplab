@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_totp
 short_description: Manage a user's time-based one-time password enrollment
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - Enable TOTP, retrieve the authenticator QR image or disable a specific enrollment.
   - Requires TOTP support on the server and permission to manage the account.

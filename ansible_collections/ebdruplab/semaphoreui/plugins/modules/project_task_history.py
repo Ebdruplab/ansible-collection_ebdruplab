@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_task_history
 short_description: Read project or template task history
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Omit O(template_id) for all project templates. Set O(recent=false) for the unpaged tasks route."
   - "Older servers may ignore O(before) or omit the pagination headers."

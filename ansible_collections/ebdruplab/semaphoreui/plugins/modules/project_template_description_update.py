@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_template_description_update
 short_description: Set a template description without replacing the template
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Set a template description without replacing the template."
 extends_documentation_fragment:

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_view_templates
 short_description: List templates in a project view
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "List templates in a project view using C(GET /project/{project_id}/views/{view_id}/templates)."
 extends_documentation_fragment:

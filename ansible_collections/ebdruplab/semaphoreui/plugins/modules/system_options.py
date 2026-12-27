@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: system_options
 short_description: Read or set system options
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Read all options or set one key. Requires system administration permissions."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_task_confirm
 short_description: Confirm a task awaiting approval
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Confirm a task awaiting approval using C(POST /project/{project_id}/tasks/{task_id}/confirm)."
   - "This action runs once per invocation outside check mode."

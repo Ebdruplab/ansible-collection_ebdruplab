@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: cache_clear
 short_description: Clear the global Semaphore cache
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Clear the global Semaphore cache using C(DELETE /cache)."
   - "This action runs once per invocation outside check mode."

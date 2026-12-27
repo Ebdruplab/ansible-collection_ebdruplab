@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_events_last
 short_description: Get the most recent project events
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Get the most recent project events using C(GET /project/{project_id}/events/last)."
 extends_documentation_fragment:

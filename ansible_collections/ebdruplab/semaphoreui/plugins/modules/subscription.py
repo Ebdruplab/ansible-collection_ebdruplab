@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: subscription
 short_description: Read or administer a Semaphore subscription
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Requires subscription management support. Activation, refresh and deletion are explicit actions."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."

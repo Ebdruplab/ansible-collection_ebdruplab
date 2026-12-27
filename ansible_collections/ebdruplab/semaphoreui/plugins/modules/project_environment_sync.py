@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_environment_sync
 short_description: Synchronize secrets in an environment
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Synchronize secrets in an environment using C(POST /project/{project_id}/environment/{environment_id}/sync)."
   - "This action runs once per invocation outside check mode."

@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_user_get
 short_description: Get a project member by user ID
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Get a project member by user ID using C(GET /project/{project_id}/users/{user_id})."
 extends_documentation_fragment:

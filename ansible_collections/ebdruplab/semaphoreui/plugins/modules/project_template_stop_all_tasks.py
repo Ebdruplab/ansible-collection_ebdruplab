@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: project_template_stop_all_tasks
 short_description: Stop all tasks for a template
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - "Stop all tasks for a template."
 extends_documentation_fragment:

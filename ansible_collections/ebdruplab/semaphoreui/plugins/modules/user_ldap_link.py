@@ -6,7 +6,8 @@ DOCUMENTATION = r"""
 module: user_ldap_link
 short_description: Link an LDAP identity to the authenticated Semaphore account
 version_added: "5.0.0"
-author: "Ebdruplab contributors (@Ebdruplab)"
+author:
+  - "Kristian Ebdrup (@kris9854)"
 description:
   - Requires a configured LDAP provider and a server with external identity linking.
   - The token or session selects the Semaphore account. Supply that account owner's LDAP credentials.
