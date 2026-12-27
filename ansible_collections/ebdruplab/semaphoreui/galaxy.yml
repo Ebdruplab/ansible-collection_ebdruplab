@@ -1,6 +1,6 @@
 namespace: ebdruplab
 name: semaphoreui
-version: 4.0.4
+version: 4.1.0
 readme: README.md
 authors:
   - Kristian Ebdrup <kristian@ebdruplab.dk>
@@ -19,7 +19,7 @@ tags:
 dependencies: {}
 repository: https://github.com/ebdruplab/ansible-collection_ebdruplab
 documentation: https://github.com/ebdruplab/ansible-collection_ebdruplab
-homepage: https://github.com/Ebdruplab/ansible-collection_ebdruplab/tree/main/ebdruplab/semaphoreui
+homepage: https://github.com/Ebdruplab/ansible-collection_ebdruplab/tree/main/ansible_collections/ebdruplab/semaphoreui
 issues: https://github.com/Ebdruplab/ansible-collection_ebdruplab/issues
 build_ignore:
   - tools
@@ -33,3 +33,7 @@ build_ignore:
   - '__pycache__'
   - '**/__pycache__'
   - '*.pyc'
+  - '.ruff_cache'
+  - '.pytest_cache'
+  - 'tests/output'
+  - 'tests/scripts/generated'

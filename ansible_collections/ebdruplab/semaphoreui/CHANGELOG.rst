@@ -1,8 +1,8 @@
 Changelog
 =========
 
-Unreleased
-----------
+Version 4.1.0
+-------------
 
 Bug fixes
 ~~~~~~~~~
@@ -14,6 +14,18 @@ Bug fixes
   server-assigned project type.
 - Partial ``project_update`` requests now preserve omitted project settings,
   including the project name and alert configuration.
+
+Packaging
+~~~~~~~~~
+
+- Excluded generated test backups, test output and local lint caches from
+  collection archives.
+
+Tests
+~~~~~
+
+- Added regression coverage for repeated project creation by name and ID,
+  check mode, zero values and partial updates.
 
 Version 4.0.4
 -------------
