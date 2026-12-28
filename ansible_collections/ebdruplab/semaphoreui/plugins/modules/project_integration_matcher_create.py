@@ -50,12 +50,12 @@ options:
         required: true
       match_type:
         description:
-          - Location to match such as C(body), C(headers), or C(query).
+          - Location to match such as C(body), C(header), or C(query).
         type: str
         required: true
       method:
         description:
-          - Match method such as C(equals), C(contains), or C(regex)).
+          - Match method such as C(equals), C(contains), or C(regex).
         type: str
         required: true
       body_data_type:
@@ -91,6 +91,33 @@ options:
 
 author:
   - "Kristian Ebdrup (@kris9854)"
+"""
+
+EXAMPLES = r"""
+- name: Only trigger the integration for the main branch
+  ebdruplab.semaphoreui.project_integration_matcher_create:
+    host: https://semaphore.example.org
+    port: 443
+    api_token: "{{ semaphore_api_token }}"
+    project_id: 1
+    integration_id: 10
+    matcher:
+      name: Check branch
+      match_type: header
+      method: equals
+      key: X-Branch
+      value: main
+"""
+
+RETURN = r"""
+matcher:
+  description: Newly created integration matcher.
+  type: dict
+  returned: success outside check mode
+status:
+  description: HTTP status code.
+  type: int
+  returned: success outside check mode
 """
 
 def main():

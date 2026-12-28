@@ -290,6 +290,48 @@ class EndpointTest(unittest.TestCase):
                     self.assertTrue(all(call.kwargs["method"] == "GET" for call in calls))
                     self.assertNotIn("license", str(result))
 
+    def test_resource_lookup(self):
+        for kind, route in [
+            ("inventory", "inventory"), ("environment", "environment"), ("key", "keys"),
+            ("repository", "repositories"), ("template", "templates"), ("view", "views"),
+        ]:
+            with self.subTest(kind=kind):
+                params = dict(project_id=7, resource=kind, name="Deploy")
+                field = "title" if kind == "view" else "name"
+                record = {"id": 11, field: "Deploy", "secret": "private"}
+                result, calls = invoke("project_resource_lookup", params, [
+                    Response([record, {field: "deploy", "id": 12}])
+                ], check=True)
+                self.assertEqual(result, dict(found=True, resource_id=11, status=200, changed=False))
+                self.assertEqual(calls[0].args[0], BASE + PROJECT + "/" + route)
+                self.assertEqual(calls[0].kwargs["method"], "GET")
+                self.assertEqual(calls[0].kwargs["headers"]["Authorization"], "Bearer example-token")
+                result, _ = invoke("project_resource_lookup", params, [Response([])])
+                self.assertEqual(result, dict(changed=False, found=False, status=200))
+                for records in ([record, record], [{field: "Deploy"}], [None]):
+                    with self.assertRaises(Failed) as failure:
+                        invoke("project_resource_lookup", params, [Response(records)])
+                    self.assertNotIn("private", str(failure.exception))
+
+    def test_backend_info_returns_only_metadata(self):
+        params = dict(alias="test alias", username="reader", password="abc")
+        data = {"version": 4, "serial": 0, "outputs": {"key": "private"}, "resources": ["private"]}
+        result, calls = invoke("terraform_backend_info", params, [Response(data)], check=True)
+        self.assertEqual(result, dict(changed=False, status=200, version=4, serial=0))
+        self.assertEqual(calls[0].args[0], BASE + "/terraform/test%20alias")
+        self.assertEqual(calls[0].kwargs["headers"]["Authorization"], "Basic cmVhZGVyOmFiYw==")
+        self.assertEqual(calls[0].kwargs["method"], "GET")
+        self.assertEqual(calls[0].kwargs["follow_redirects"], "none")
+        for response in [
+            Response({"version": 4}), Response(dict(data, serial=True)), Response(dict(data, serial=-1)),
+            HTTPError(BASE, 401, "denied", {}, io.BytesIO(b'{"error":"private"}')),
+        ]:
+            with self.assertRaises(Failed) as failure:
+                invoke("terraform_backend_info", params, [response])
+            self.assertNotIn("private", str(failure.exception))
+        with self.assertRaises(Failed):
+            invoke("terraform_backend_info", dict(params, alias="../sensitive"))
+
     def test_preserve_workflow_and_skip_duplicate_revision(self):
         params = dict(project_id=7, workflow_id=3, operation="update", workflow={"name": "new"})
         current = {"name": "old", "nodes": [{"id": 5}], "edges": [], "revision": 4, "permissions": 128}

@@ -71,6 +71,34 @@
             project_id: "{{ created.project.id }}"
             template_id: "{{ templates.templates[0].id }}"
 
+        - name: "Resolve a template by its name in check mode"
+          ebdruplab.semaphoreui.project_resource_lookup:
+            project_id: "{{ project_id }}"
+            resource: template
+            name: "{{ templates.templates[0].name }}"
+          check_mode: true
+          register: by_name
+
+        - name: "Create a view with a test title"
+          ebdruplab.semaphoreui.project_view_create:
+            project_id: "{{ project_id }}"
+            title: Test lookup
+          register: test_view
+
+        - name: "Resolve a view by its title"
+          ebdruplab.semaphoreui.project_resource_lookup:
+            project_id: "{{ project_id }}"
+            resource: view
+            name: Test lookup
+          register: by_title
+
+        - name: "Check for an absent inventory"
+          ebdruplab.semaphoreui.project_resource_lookup:
+            project_id: "{{ project_id }}"
+            resource: inventory
+            name: absent-inventory-fixture
+          register: missing_inventory
+
         - name: Fetch the single template
           ebdruplab.semaphoreui.project_template_get:
             project_id: "{{ project_id }}"
@@ -202,6 +230,10 @@
               - ws.reachable and ws.status == 101
               - events.events is sequence
               - profile.user.id == member.user.id
+              - by_name.found and by_name.resource_id == template_id | int
+              - by_name is not changed
+              - by_title.found and by_title.resource_id == test_view.view.id
+              - not missing_inventory.found and missing_inventory.resource_id is undefined
               - before.template.id == after.template.id
               - preview is changed
               - applied is changed

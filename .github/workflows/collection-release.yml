@@ -1,0 +1,123 @@
+name: Ansible collection release
+
+on:
+  pull_request:
+    branches: [main, master]
+    types: [opened, reopened, synchronize, edited, ready_for_review, closed]
+
+permissions:
+  contents: read
+
+# Keep previews separate from the release triggered by merging the PR.
+concurrency:
+  group: collection-${{ github.event.number }}-${{ github.event.action == 'closed' }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_SHA: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || github.sha }}
+  ANSIBLE_CORE: "2.21.7"
+
+jobs:
+  validate:
+    if: >-
+      (github.event.action != 'closed' || github.event.pull_request.merged) &&
+      (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'bug/') ||
+       startsWith(github.head_ref, 'bugfix/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      collection: ${{ steps.check.outputs.collection }}
+      tag: ${{ steps.check.outputs.tag }}
+      archive: ${{ steps.check.outputs.archive }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "ansible-core==$ANSIBLE_CORE"
+      - name: Validate the changed collection, version and plugin documentation
+        id: check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/check_collection.py "$BASE_SHA" "$GITHUB_HEAD_REF"
+      - name: Test release safeguards
+        run: python -m unittest discover -s scripts/tests
+      - name: Test the Semaphore modules
+        if: steps.check.outputs.collection == 'ebdruplab.semaphoreui'
+        run: python -m unittest discover -s ansible_collections/ebdruplab/semaphoreui/tests/unit
+      - name: Test the automation callbacks
+        if: steps.check.outputs.collection == 'ebdruplab.automation'
+        run: python -m unittest discover -s ansible_collections/ebdruplab/automation/tests/unit/plugins/callback
+
+  github_release:
+    name: Publish GitHub release
+    needs: validate
+    if: >-
+      github.event.action == 'closed' && github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-${{ needs.validate.outputs.tag }}
+    env:
+      TAG: ${{ needs.validate.outputs.tag }}
+      ARCHIVE: ${{ needs.validate.outputs.archive }}
+      COLLECTION: ${{ needs.validate.outputs.collection }}
+    outputs:
+      sha256: ${{ steps.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check for an existing release at this commit
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/github_release.py check
+      - name: Build once from the merged commit
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          python -m pip install "ansible-core==$ANSIBLE_CORE"
+          ansible-galaxy collection build "ansible_collections/${COLLECTION%.*}/${COLLECTION#*.}" --output-path dist
+      - name: Publish or verify the tag and release archive
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/github_release.py release
+
+  galaxy:
+    name: Publish the GitHub archive to Ansible Galaxy
+    needs: [validate, github_release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: galaxy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "ansible-core==$ANSIBLE_CORE"
+      - name: Download the published archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          ARCHIVE: ${{ needs.validate.outputs.archive }}
+        run: gh release download "$TAG" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP"
+      - name: Verify the build and wait for Galaxy import
+        env:
+          ARCHIVE: ${{ needs.validate.outputs.archive }}
+          SHA256: ${{ needs.github_release.outputs.sha256 }}
+          GALAXY_TOKEN: ${{ secrets.GALAXY_TOKEN }}
+        run: python scripts/publish_galaxy.py "$RUNNER_TEMP/$ARCHIVE" "$SHA256"
