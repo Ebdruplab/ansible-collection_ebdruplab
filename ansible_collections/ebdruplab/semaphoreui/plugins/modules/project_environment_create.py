@@ -165,6 +165,25 @@ EXAMPLES = r"""
       name: Production EU
 """
 
+RETURN = r"""
+environment:
+  description: Existing or saved environment. Protect sensitive values with C(no_log=true).
+  type: dict
+  returned: success outside check mode
+status:
+  description: HTTP status code.
+  type: int
+  returned: success outside check mode
+before:
+  description: Original values for the requested fields with secrets masked.
+  type: dict
+  returned: when previewing an update in check mode
+after:
+  description: Planned values for the requested fields with secrets masked.
+  type: dict
+  returned: when previewing an update in check mode
+"""
+
 def _ensure_json_string(module, data, field):
     """Accept dict or JSON string; serialize dict to JSON string."""
     if field not in data or data[field] is None:

@@ -73,6 +73,7 @@ action_groups:
     - project_repository_list
     - project_repository_playbooks
     - project_repository_update
+    - project_resource_lookup
     - project_restore
     - project_role
     - project_role_list

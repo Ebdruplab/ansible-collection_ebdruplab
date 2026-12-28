@@ -10,7 +10,7 @@ This Ansible collection provides modules for automating the management of [Semap
 - A Semaphore UI server and credentials with permission for the chosen operations
 
 The release smoke tests run against SQLite. The [API coverage report](docs/API_COVERAGE.md)
-maps 156 modules to 252 of the 269 HTTP operations in Semaphore UI v2.20.26 and flags
+maps 158 modules to 253 of the 269 HTTP operations in Semaphore UI v2.20.26 and flags
 changes since v2.18.12. Some APIs require a particular edition or server configuration.
 
 ## Try the example
@@ -51,7 +51,7 @@ unset SEMAPHORE_API_TOKEN
 | Administration | `admin_info`, `audit_events`, `apps_list`, `app`, `cache_clear`, `cluster_info`, `cluster_tasks`, `system_options`, `subscription` |
 | Users and roles | `user_create`, `user_list`, `user_update`, `user_delete`, `user_password_update`, `global_permissions`, `global_role`, `user_global_permissions`, `user_global_role`, `role_manage`, `role_mapping` |
 | Runners | `runner`, `runner_tags`, `project_runner`, `project_runner_tags` |
-| Projects | `project_list`, `project_get`, `project_create`, `project_update`, `project_delete`, `project_backup`, `project_restore`, `project_leave`, `project_cache_clear`, `project_events`, `project_events_last`, `project_notification_test`, `project_stats`, `project_refs` |
+| Projects | `project_list`, `project_get`, `project_create`, `project_update`, `project_delete`, `project_backup`, `project_restore`, `project_leave`, `project_cache_clear`, `project_events`, `project_events_last`, `project_notification_test`, `project_stats`, `project_refs`, `project_resource_lookup` |
 | Project membership | `project_role`, `project_role_list`, `project_role_manage`, `project_user_list`, `project_user_get`, `project_user_create`, `project_user_update`, `project_user_delete` |
 | Templates | `project_template_list`, `project_template_get`, `project_template_create`, `project_template_update`, `project_template_delete`, `project_template_description_update`, `project_template_inventory`, `project_template_permission`, `project_template_schedules`, `project_template_stop_all_tasks` |
 | Schedules | `project_schedule_list`, `project_schedule_get`, `project_schedule_validate`, `project_schedule_create`, `project_schedule_update`, `project_schedule_active`, `project_schedule_delete` |
@@ -67,7 +67,7 @@ unset SEMAPHORE_API_TOKEN
 | Extraction values | `project_integration_extraction_value_list`, `project_integration_extraction_value_get`, `project_integration_extraction_value_create`, `project_integration_extraction_value_update`, `project_integration_extraction_value_delete` |
 | Extraction aliases | `project_integration_extraction_get`, `project_integration_extraction_create`, `project_integration_extraction_update`, `project_integration_extraction_delete` |
 | Workflows | `project_workflow`, `project_workflow_permission`, `project_workflow_run` |
-| Terraform | `project_terraform_alias`, `project_terraform_state` |
+| Terraform | `project_terraform_alias`, `project_terraform_state`, `terraform_backend_info` |
 
 ## Usage
 
@@ -75,7 +75,7 @@ Use `module_defaults` to set credentials once per play. The [api action group](m
 includes modules that accept both token and session authentication. For cookie
 authentication, replace `api_token` with `session_cookie` in the group defaults.
 Public endpoints, login, session checks, login verification, token creation,
-webhook triggers and metrics have their own authentication options.
+webhook triggers, Terraform backend reads and metrics have their own authentication options.
 
 ```yaml
 - name: Inspect project runners
@@ -100,6 +100,27 @@ Related actions on one resource often share a module. For example, run
 `ansible-doc ebdruplab.semaphoreui.project_runner` to see how to get, create,
 update, disable or delete a runner and rotate its registration token. Use
 `no_log: true` for tasks that receive secrets or return sensitive data.
+
+### Finding a resource by name
+
+Use `project_resource_lookup` to resolve an environment, inventory, key,
+repository, template or view name before an ID-based operation. Matches are
+case-sensitive. A missing name returns `found: false`. Duplicate names fail.
+
+```yaml
+- name: Find the deployment template
+  ebdruplab.semaphoreui.project_resource_lookup:
+    host: https://semaphore.example.org
+    port: 443
+    api_token: "{{ semaphore_api_token }}"
+    project_id: 42
+    resource: template
+    name: Deploy
+  register: deployment
+  failed_when: not deployment.found
+```
+
+Pass `"{{ deployment.resource_id }}"` to a task that needs the template ID.
 
 ### Completing a login with a second factor
 

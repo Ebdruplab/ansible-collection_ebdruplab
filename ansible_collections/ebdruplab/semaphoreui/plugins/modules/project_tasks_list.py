@@ -9,7 +9,7 @@ import json
 
 DOCUMENTATION = r"""
 ---
-module: project_task_list
+module: project_tasks_list
 short_description: List tasks in a Semaphore project
 version_added: "1.0.0"
 description:
@@ -17,7 +17,7 @@ description:
 options:
   host:
     description:
-      - Hostname or IP of the Semaphore server (excluding protocol).
+      - Semaphore server URL including the scheme and excluding the port.
     type: str
     required: true
   port:
@@ -53,7 +53,7 @@ author:
 
 EXAMPLES = r"""
 - name: List all tasks for a project
-  ebdruplab.semaphoreui.project_task_list:
+  ebdruplab.semaphoreui.project_tasks_list:
     host: http://localhost
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"

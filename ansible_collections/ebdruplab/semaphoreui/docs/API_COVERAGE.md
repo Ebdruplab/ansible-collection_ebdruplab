@@ -1,14 +1,14 @@
 # Semaphore UI API coverage
 
-The 5.0.0 collection has **156 modules** covering **252 of 269 HTTP operations**
+The 5.0.1 collection has **158 modules** covering **253 of 269 HTTP operations**
 under `/api` in Semaphore UI v2.20.26. The [module list](../README.md#included-modules)
 groups them by area.
 
 | Scope | Registered | Directly exposed | Missing |
 |---|---:|---:|---:|
 | `/api/project/{project_id}` and its children | 171 | 169 | 2 |
-| Other `/api` routes, including `/projects` | 98 | 83 | 15 |
-| Total | 269 | 252 | 17 |
+| Other `/api` routes, including `/projects` | 98 | 84 | 14 |
+| Total | 269 | 253 | 16 |
 
 ## Choosing a module
 
@@ -24,6 +24,10 @@ groups them by area.
 - Use `project_task_history` for project or template history. For recent tasks,
   pass `count` and use `next_before` as the next request's `before` cursor when
   available. Older servers may omit pagination headers.
+- Use `project_resource_lookup` for the ID of a uniquely named project resource.
+  Use `terraform_backend_info` with an alias and HTTP Basic credentials to read
+  the stored state serial and format version over HTTPS. This downloads the
+  state but excludes its contents from the result.
 - Use `project_refs` before deleting resources. Use `project_schedule_validate`
   to check cron syntax and `project_schedule_active` to toggle a schedule.
 - `project_task_cancel` now posts to `/tasks/{task_id}/stop`, `events` with
@@ -37,7 +41,7 @@ groups them by area.
 | 5 | Alternate POST updates for roles and runners | The [server router](https://github.com/semaphoreui/semaphore/blob/v2.20.26/api/router.go) assigns POST and PUT to the same handlers. The collection uses PUT for updates. |
 | 4 | OIDC login and redirects | These routes participate in an interactive browser flow. Use `login_info` to discover providers. |
 | 4 | Internal runner protocol | The runner agent handles these requests. Use `runner` or `project_runner` for administration. |
-| 4 | Terraform HTTP backend | Terraform handles state transfer and locking. Use `project_terraform_alias` and `project_terraform_state` for the inventory API. |
+| 3 | Terraform HTTP backend | Leave state writes and locking to Terraform. Use `project_terraform_alias` and `project_terraform_state` for the inventory API. |
 
 ## Gaps in higher-level workflows
 
@@ -125,7 +129,7 @@ Paths are relative to `/api`.
 | `/subscription/refresh` | POST `subscription` | — |
 | `/tasks` | GET `global_task` | — |
 | `/tasks/{task_id}` | GET `global_task`<br>DELETE `global_task` | — |
-| `/terraform/{alias}` | — | GET, POST, LOCK, UNLOCK |
+| `/terraform/{alias}` | GET `terraform_backend_info` | POST, LOCK, UNLOCK |
 | `/user` | GET `login_status`, `user_get` | — |
 | `/user/identities/ldap` | **POST** `user_ldap_link` | — |
 | `/user/options` | GET `user_options`<br>POST `user_options` | — |
@@ -153,7 +157,7 @@ Paths are relative to `/api/project/{project_id}`.
 | `/` | GET `project_get`<br>PUT `project_update`<br>DELETE `project_delete` | — |
 | `/backup` | GET `project_backup` | — |
 | `/cache` | DELETE `project_cache_clear` | — |
-| `/environment` | GET `project_environment_list`<br>POST `project_environment_create` | — |
+| `/environment` | GET `project_environment_list`, `project_resource_lookup`<br>POST `project_environment_create` | — |
 | `/environment/{environment_id}` | GET `project_environment_get`<br>PUT `project_environment_update`<br>DELETE `project_environment_delete` | — |
 | `/environment/{environment_id}/refs` | GET `project_refs` | — |
 | `/environment/{environment_id}/sync` | POST `project_environment_sync` | — |
@@ -174,7 +178,7 @@ Paths are relative to `/api/project/{project_id}`.
 | `/integrations/{integration_id}/values` | GET `project_integration_extraction_get`, `project_integration_extraction_value_get`, `project_integration_extraction_value_list`<br>POST `project_integration_extraction_create`, `project_integration_extraction_value_create` | — |
 | `/integrations/{integration_id}/values/{value_id}` | GET `project_integration_extraction_get`, `project_integration_extraction_value_get`<br>PUT `project_integration_extraction_update`, `project_integration_extraction_value_update`<br>DELETE `project_integration_extraction_delete`, `project_integration_extraction_value_delete` | — |
 | `/integrations/{integration_id}/values/{value_id}/refs` | GET `project_refs` | — |
-| `/inventory` | GET `project_inventory_list`<br>POST `project_inventory_create` | — |
+| `/inventory` | GET `project_inventory_list`, `project_resource_lookup`<br>POST `project_inventory_create` | — |
 | `/inventory/{inventory_id}` | GET `project_inventory_get`<br>PUT `project_inventory_update`<br>DELETE `project_inventory_delete` | — |
 | `/inventory/{inventory_id}/refs` | GET `project_refs` | — |
 | `/inventory/{inventory_id}/terraform/aliases` | GET `project_terraform_alias`<br>POST `project_terraform_alias` | — |
@@ -182,12 +186,12 @@ Paths are relative to `/api/project/{project_id}`.
 | `/inventory/{inventory_id}/terraform/states` | GET `project_terraform_state` | — |
 | `/inventory/{inventory_id}/terraform/states/latest` | GET `project_terraform_state` | — |
 | `/inventory/{inventory_id}/terraform/states/{state_id}` | GET `project_terraform_state`<br>DELETE `project_terraform_state` | — |
-| `/keys` | GET `project_key_list`<br>POST `project_key_create` | — |
+| `/keys` | GET `project_key_list`, `project_resource_lookup`<br>POST `project_key_create` | — |
 | `/keys/{key_id}` | GET `project_key_get`<br>PUT `project_key_update`<br>DELETE `project_key_delete` | — |
 | `/keys/{key_id}/refs` | GET `project_refs` | — |
 | `/me` | DELETE `project_leave` | — |
 | `/notifications/test` | POST `project_notification_test` | — |
-| `/repositories` | GET `project_repository_list`<br>POST `project_repository_create` | — |
+| `/repositories` | GET `project_repository_list`, `project_resource_lookup`<br>POST `project_repository_create` | — |
 | `/repositories/{repository_id}` | GET `project_repository_get`<br>PUT `project_repository_update`<br>DELETE `project_repository_delete` | — |
 | `/repositories/{repository_id}/branches` | GET `project_repository_branches` | — |
 | `/repositories/{repository_id}/playbooks` | **GET** `project_repository_playbooks` | — |
@@ -222,7 +226,7 @@ Paths are relative to `/api/project/{project_id}`.
 | `/tasks/{task_id}/reject` | POST `project_task_reject` | — |
 | `/tasks/{task_id}/stages` | GET `project_task_stages` | — |
 | `/tasks/{task_id}/stop` | POST `project_task_cancel` | — |
-| `/templates` | GET `project_template_list`<br>POST `project_template_create` | — |
+| `/templates` | GET `project_template_list`, `project_resource_lookup`<br>POST `project_template_create` | — |
 | `/templates/{template_id}` | GET `project_template_get`<br>PUT `project_template_update`<br>DELETE `project_template_delete` | — |
 | `/templates/{template_id}/description` | PUT `project_template_description_update` | — |
 | `/templates/{template_id}/inventory/{inventory_id}/attach` | POST `project_template_inventory` | — |
@@ -238,7 +242,7 @@ Paths are relative to `/api/project/{project_id}`.
 | `/templates/{template_id}/tasks/last` | GET `project_task_history` | — |
 | `/users` | GET `project_user_list`<br>POST `project_user_create` | — |
 | `/users/{user_id}` | GET `project_user_get`<br>PUT `project_user_update`<br>DELETE `project_user_delete` | — |
-| `/views` | GET `project_view_list`<br>POST `project_view_create` | — |
+| `/views` | GET `project_view_list`, `project_resource_lookup`<br>POST `project_view_create` | — |
 | `/views/positions` | POST `project_view_positions` | — |
 | `/views/{view_id}` | GET `project_view_get`<br>PUT `project_view_update`<br>DELETE `project_view_delete` | — |
 | `/views/{view_id}/templates` | GET `project_view_templates` | — |

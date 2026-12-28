@@ -123,6 +123,39 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 """
 
+EXAMPLES = r"""
+- name: Set an environment variable
+  ebdruplab.semaphoreui.project_environment_update:
+    host: https://semaphore.example.org
+    port: 443
+    api_token: "{{ semaphore_api_token }}"
+    project_id: 1
+    environment_id: 42
+    environment:
+      env:
+        APP_ENV: production
+  no_log: true
+"""
+
+RETURN = r"""
+environment:
+  description: Existing or saved environment. Protect sensitive values with C(no_log=true).
+  type: dict
+  returned: success outside check mode
+status:
+  description: HTTP status code.
+  type: int
+  returned: success outside check mode
+before:
+  description: Original values for the requested fields with secrets masked.
+  type: dict
+  returned: when previewing an update in check mode
+after:
+  description: Planned values for the requested fields with secrets masked.
+  type: dict
+  returned: when previewing an update in check mode
+"""
+
 def _ensure_json_string(module, data, field):
     """If dict -> JSON string; if str -> must be valid JSON."""
     if field not in data or data[field] is None:

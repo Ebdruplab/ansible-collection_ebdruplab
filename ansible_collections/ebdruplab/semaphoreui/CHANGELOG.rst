@@ -1,6 +1,18 @@
 Changelog
 =========
 
+Version 5.0.1
+-------------
+
+- Added ``project_resource_lookup`` to resolve an exact resource name to an
+  ID. Ambiguous names fail and missing names return ``found=false``.
+- Added ``terraform_backend_info`` to read the state serial and format
+  version from a Terraform HTTP backend alias without returning state data.
+- Completed examples and return documentation for the environment and
+  integration matcher modules and corrected the ``project_tasks_list`` example.
+- Added pull request checks and GitHub release archives for retryable
+  publication of the same build to Ansible Galaxy.
+
 Version 5.0.0
 -------------
 
