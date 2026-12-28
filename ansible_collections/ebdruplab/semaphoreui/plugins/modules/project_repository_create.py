@@ -3,9 +3,7 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
+from ..module_utils.semaphore_resources import create_api, create_if_missing
 
 DOCUMENTATION = r'''
 ---
@@ -15,6 +13,18 @@ version_added: "1.0.0"
 description:
   - Sends a POST request to Semaphore to create a new repository under a specific project.
 options:
+  state:
+    description:
+      - C(present) creates only when there is no exact name match in this project.
+      - Returns one existing match unchanged. Multiple matches fail.
+      - C(create) always requests a new repository, even if the name already exists.
+    type: str
+    choices: [present, create]
+    default: present
+  timeout:
+    description: Socket timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname (including protocol) of the Semaphore server.
@@ -47,7 +57,7 @@ options:
       - Repository details to create.
     type: dict
     required: true
-    options:
+    suboptions:
       name:
         description: Name of the repository.
         type: str
@@ -80,6 +90,7 @@ EXAMPLES = r'''
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"
     project_id: 1
+    state: present
     repository:
       name: "MyRepo"
       git_url: "git@example.com"
@@ -89,78 +100,27 @@ EXAMPLES = r'''
 
 RETURN = r'''
 repository:
-  description: Created repository object.
+  description: The created or existing repository.
   returned: success
   type: dict
 '''
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            project_id=dict(type='int', required=True),
-            repository=dict(type='dict', required=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
-    )
-
-    p = module.params
-    repo = p["repository"]
-    host = p["host"].rstrip("/")
-    port = p["port"]
-    project_id = p["project_id"]
-    validate_certs = p["validate_certs"]
-
+    api = create_api(repository=dict(type="dict", required=True))
+    repo = api.params["repository"]
+    fields = ("name", "git_url", "git_branch", "ssh_key_id")
+    for field in fields:
+        if repo.get(field) is None:
+            api.module.fail_json(msg=f"Missing required field repository.{field}.")
+    payload = {k: repo[k] for k in fields}
     try:
-        ssh_key_id = int(repo["ssh_key_id"])
+        payload["ssh_key_id"] = int(repo["ssh_key_id"])
     except (ValueError, TypeError):
-        module.fail_json(msg="Invalid ssh_key_id: must be an integer")
-
-    url = f"{host}:{port}/api/project/{project_id}/repositories"
-
-    payload = {
-        "id": 0,
-        "name": repo["name"],
-        "git_url": repo["git_url"],
-        "git_branch": repo["git_branch"],
-        "ssh_key_id": ssh_key_id,
-        "project_id": project_id
-    }
-
-    headers = get_auth_headers(
-        session_cookie=p.get("session_cookie"),
-        api_token=p.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_post(
-            url=url,
-            body=body,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status not in (200, 201):
-            msg = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
-            module.fail_json(msg=f"POST failed with status {status}: {msg}", status=status)
-
-        result = json.loads(response_body)
-        module.exit_json(changed=True, repository=result)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+        api.module.fail_json(msg="Invalid ssh_key_id. Supply an integer.")
+    payload.update(id=0, project_id=api.params["project_id"])
+    result, status = create_if_missing(api, "repository", payload)
+    api.module.exit_json(changed=True, status=status, repository=result)
 
 
 if __name__ == "__main__":
     main()
-

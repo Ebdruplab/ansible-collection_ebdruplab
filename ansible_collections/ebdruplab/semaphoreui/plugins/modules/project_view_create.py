@@ -3,9 +3,7 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
+from ..module_utils.semaphore_resources import create_api, create_if_missing
 
 DOCUMENTATION = r"""
 ---
@@ -15,9 +13,21 @@ version_added: "1.0.0"
 description:
   - Creates a new view within a Semaphore project.
 options:
+  state:
+    description:
+      - C(present) creates only when there is no exact title match in this project.
+      - Returns one existing match unchanged. Multiple matches fail.
+      - C(create) always requests a new view, even if the title already exists.
+    type: str
+    choices: [present, create]
+    default: present
+  timeout:
+    description: Socket timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
-      - Hostname or IP of the Semaphore server (excluding protocol).
+      - Semaphore server URL including the scheme and excluding the port.
     type: str
     required: true
   port:
@@ -70,75 +80,24 @@ EXAMPLES = r"""
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"
     project_id: 1
+    state: present
     title: "My View"
     position: 1
 """
 
 RETURN = r"""
 view:
-  description: The created view object.
+  description: The created or existing view.
   type: dict
   returned: success
 """
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            title=dict(type="str", required=True),
-            position=dict(type="int", required=False, default=0),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
-    )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/project/{project_id}/views"
-
-    payload = {
-        "title": module.params["title"],
-        "project_id": project_id,
-        "position": module.params["position"],
-    }
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_post(
-            url,
-            body=body,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status not in (200, 201):
-            msg = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
-            module.fail_json(msg=f"Failed to create view: HTTP {status} - {msg}", status=status)
-
-        result = json.loads(response_body.decode()) if isinstance(response_body, bytes) else json.loads(response_body)
-        module.exit_json(changed=True, view=result)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    api = create_api(title=dict(type="str", required=True), position=dict(type="int", default=0))
+    payload = {key: api.params[key] for key in ("title", "project_id", "position")}
+    view, status = create_if_missing(api, "view", payload)
+    api.module.exit_json(changed=True, status=status, view=view)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

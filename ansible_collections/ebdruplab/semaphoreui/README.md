@@ -161,6 +161,33 @@ identities. On servers that support provider selection, pass `method: ldap`
 and the same `provider` to `login`. For a local account changing its own
 password, pass `current_password` to `user_password_update`.
 
+### Preventing duplicate resources
+
+From 5.0.2, `project_inventory_create`, `project_repository_create`,
+`project_template_create`, `project_key_create` and `project_view_create`
+default to `state: present`. They match the exact, case-sensitive name
+(view title) within the selected project. Supply a name for inventories.
+One match returns its existing object and `changed: false`. Multiple matches
+fail before any write. A matching key must have the requested type.
+
+These five modules only ensure existence. Use the corresponding update
+module with the returned ID to change settings or rotate a key. Check mode
+performs the lookup and previews a missing resource. Use `state: create` to
+skip the lookup and request a new record on each run. Serialize concurrent
+writers since Semaphore does not enforce unique names.
+
+```yaml
+- name: "Ensure the deployment view exists"
+  ebdruplab.semaphoreui.project_view_create:
+    host: https://semaphore.example.org
+    port: 443
+    api_token: "{{ semaphore_api_token }}"
+    project_id: 42
+    title: Deployments
+    state: present
+  register: deployment_view
+```
+
 ### Preventing duplicate projects and variable groups
 
 The project and project-environment create modules support an idempotent

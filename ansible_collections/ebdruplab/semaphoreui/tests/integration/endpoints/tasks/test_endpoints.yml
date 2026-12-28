@@ -105,6 +105,9 @@
             template_id: "{{ template_id }}"
           register: before
 
+        - name: "Test repeated resource creation"
+          ansible.builtin.include_tasks: resource_creation.yml
+
         - name: Preview a description change
           ebdruplab.semaphoreui.project_template_description_update: &edit
             project_id: "{{ project_id }}"

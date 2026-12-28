@@ -62,14 +62,7 @@ status:
 
 from ..module_utils.semaphore_endpoint import Semaphore
 
-RESOURCES = {
-    "environment": "environment",
-    "inventory": "inventory",
-    "key": "keys",
-    "repository": "repositories",
-    "template": "templates",
-    "view": "views",
-}
+from ..module_utils.semaphore_resources import RESOURCES, find_unique
 
 
 def main():
@@ -82,21 +75,10 @@ def main():
         sensitive=True,
     )
     params = api.params
-    if params["project_id"] <= 0 or not params["name"].strip():
-        api.module.fail_json(msg="Supply a positive project ID and a non-empty name.")
-    path = "/project/{project_id}/" + RESOURCES[params["resource"]]
-    records, status, _ = api.fetch(path, list)
-    field = "title" if params["resource"] == "view" else "name"
-    if any(not isinstance(item, dict) or not isinstance(item.get(field), str) for item in records):
-        api.module.fail_json(msg="Unexpected resource list from Semaphore.", status=status)
-    ids = [item.get("id") for item in records if item[field] == params["name"]]
-    if len(ids) > 1:
-        api.module.fail_json(msg="Several resources have this name. Select an explicit ID.", status=status)
-    if not ids:
-        api.module.exit_json(changed=False, found=False, status=status)
-    if type(ids[0]) is not int or ids[0] <= 0:
-        api.module.fail_json(msg="The matching resource has no valid ID.", status=status)
-    api.module.exit_json(changed=False, found=True, resource_id=ids[0], status=status)
+    item = find_unique(api, params["resource"], params["name"])
+    if item is None:
+        api.module.exit_json(changed=False, found=False, status=200)
+    api.module.exit_json(changed=False, found=True, resource_id=item["id"], status=200)
 
 
 if __name__ == "__main__":
