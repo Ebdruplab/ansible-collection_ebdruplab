@@ -1,0 +1,171 @@
+---
+- name: Keep the current integration target during a partial update
+  ebdruplab.semaphoreui.project_integration_update: &rename_hook
+    project_id: "{{ project_id }}"
+    integration_id: "{{ hook.integration.id }}"
+    integration:
+      name: Renamed integration
+  register: renamed_hook
+
+- name: Repeat the integration rename
+  ebdruplab.semaphoreui.project_integration_update: *rename_hook
+  register: kept_hook
+
+- name: Keep matcher fields during a partial update
+  ebdruplab.semaphoreui.project_integration_matcher_update: &edit_matcher
+    project_id: "{{ project_id }}"
+    integration_id: "{{ hook.integration.id }}"
+    matcher_id: "{{ matcher.matcher.id }}"
+    matcher:
+      value: stable
+  register: edited_matcher
+
+- name: Repeat the matcher update
+  ebdruplab.semaphoreui.project_integration_matcher_update: *edit_matcher
+  register: kept_matcher
+
+- name: Change only the extraction key
+  ebdruplab.semaphoreui.project_integration_extraction_value_update: &edit_value
+    project_id: "{{ project_id }}"
+    integration_id: "{{ hook.integration.id }}"
+    extractvalue_id: "{{ extractor.extracted_value.id }}"
+    value:
+      key: ref
+  register: edited_value
+
+- name: Repeat the extraction update
+  ebdruplab.semaphoreui.project_integration_extraction_value_update: *edit_value
+  register: kept_value
+
+- name: Identify the server for the legacy SQLite deletion regression
+  ebdruplab.semaphoreui.info:
+  register: server
+
+- name: Delete a matcher
+  ebdruplab.semaphoreui.project_integration_matcher_delete: &delete_matcher
+    project_id: "{{ project_id }}"
+    integration_id: "{{ hook.integration.id }}"
+    matcher_id: "{{ matcher.matcher.id }}"
+  register: deleted_matcher
+  # The v2.18.12 SQLite handler can return 204 while leaving the rule intact.
+  failed_when: >-
+    deleted_matcher is failed and not
+    (server.version.version.split('^')[0] in ['2.18.12', 'v2.18.12'] and
+     deleted_matcher.status == 204 and 'rule is still present' in deleted_matcher.msg)
+
+- name: Repeat the matcher deletion
+  ebdruplab.semaphoreui.project_integration_matcher_delete: *delete_matcher
+  register: absent_matcher
+  when: deleted_matcher is changed
+
+- name: Check that the project creator retains the owner role
+  ebdruplab.semaphoreui.project_user_update:
+    project_id: "{{ project_id }}"
+    user_id: "{{ caller.user.id }}"
+    user:
+      role: Owner
+  check_mode: true
+  register: kept_role
+
+- name: Verify the second run and preserved fields
+  ansible.builtin.assert:
+    that:
+      - renamed_hook is changed
+      - kept_hook is not changed
+      - kept_hook.integration.template_id | int == template_id | int
+      - edited_matcher is changed
+      - kept_matcher is not changed
+      - kept_matcher.matcher.key == "X-Branch"
+      - edited_value is changed
+      - kept_value is not changed
+      - kept_value.extracted_value.variable == "branch"
+      - deleted_matcher is changed or 'rule is still present' in deleted_matcher.msg
+      - absent_matcher is not changed
+      - kept_role is not changed
+
+- name: Pick a temporary account name
+  ansible.builtin.set_fact:
+    member_name: "repeat{{ 1000000000 | random }}"
+
+- name: Test the lifecycle of a temporary project member
+  block:
+    - name: Create a user with alerts enabled
+      ebdruplab.semaphoreui.user_create: &create_user
+        username: "{{ member_name }}"
+        name: Test Member
+        password: "{{ lookup('password', '/dev/null', length=32) }}"
+        email: "{{ member_name }}@example.org"
+        alert: true
+      register: new_user
+      no_log: true
+      failed_when: new_user is failed or new_user is not changed
+
+    - name: Reuse the same account
+      ebdruplab.semaphoreui.user_create: *create_user
+      register: same_user
+      no_log: true
+
+    - name: Update the display name only
+      ebdruplab.semaphoreui.user_update: &rename_user
+        user_id: "{{ new_user.user.id }}"
+        name: Renamed Member
+      register: renamed_user
+
+    - name: Repeat the user update
+      ebdruplab.semaphoreui.user_update: *rename_user
+      register: same_name
+
+    - name: Verify the profile
+      ebdruplab.semaphoreui.user_get:
+        user_id: "{{ new_user.user.id }}"
+      register: updated_user
+
+    - name: Add a guest
+      ebdruplab.semaphoreui.project_user_create: &add_guest
+        project_id: "{{ project_id }}"
+        user:
+          user_id: "{{ new_user.user.id }}"
+          role: Guest
+      register: added_guest
+
+    - name: Repeat the guest assignment
+      ebdruplab.semaphoreui.project_user_create: *add_guest
+      register: same_guest
+
+    - name: Change the member role
+      ebdruplab.semaphoreui.project_user_update: &edit_guest
+        project_id: "{{ project_id }}"
+        user_id: "{{ new_user.user.id }}"
+        user:
+          role: Task Runner
+      register: edited_guest
+
+    - name: Repeat the role change
+      ebdruplab.semaphoreui.project_user_update: *edit_guest
+      register: same_role
+
+    - name: Remove the membership
+      ebdruplab.semaphoreui.project_user_delete: &remove_member
+        project_id: "{{ project_id }}"
+        user_id: "{{ new_user.user.id }}"
+      register: removed_member
+
+    - name: Repeat the removal
+      ebdruplab.semaphoreui.project_user_delete: *remove_member
+      register: absent_member
+
+    - name: Check that the account and member writes converge
+      ansible.builtin.assert:
+        that:
+          - same_user is not changed
+          - same_user.user.id == new_user.user.id
+          - renamed_user is changed and same_name is not changed
+          - updated_user.user.alert and updated_user.user.name == "Renamed Member"
+          - added_guest is changed and same_guest is not changed
+          - edited_guest is changed and same_role is not changed
+          - removed_member is changed and absent_member is not changed
+  always:
+    - name: Remove only the test user created by this run
+      ebdruplab.semaphoreui.user_delete:
+        user_id: "{{ new_user.user.id }}"
+      when: new_user is changed and new_user.user.id is defined

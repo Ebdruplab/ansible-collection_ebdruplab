@@ -3,23 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import (
-    semaphore_put,
-    semaphore_get_json,
-    get_auth_headers,
-    sanitize_check_mode_value,
-)
-import json
-
 DOCUMENTATION = r'''
 ---
 module: project_inventory_update
 short_description: Update an inventory in Semaphore
 version_added: "1.0.0"
 description:
+  - Preserve omitted fields and write only when the requested settings differ.
   - Updates an existing inventory inside a Semaphore project.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname of the Semaphore server (including http/https).
@@ -118,11 +114,13 @@ status:
   returned: always
 '''
 
+from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_resources import update_resource
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
+    api = Semaphore(
+        dict(
             project_id=dict(type='int', required=True),
             inventory_id=dict(type='int', required=True),
             inventory=dict(
@@ -138,115 +136,22 @@ def main():
                     become_key_id=dict(type='int', required=False),
                 ),
             ),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True)
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
+        sensitive=True,
     )
+    desired = {key: value for key, value in api.params["inventory"].items() if value is not None}
+    fields = (
+        "name",
+        "inventory",
+        "type",
+        "repository_id",
+        "ssh_key_id",
+        "become_key_id",
+        "runner_tag",
+        "template_id",
+    )
+    update_resource(api, "inventory", desired, fields, required=("name", "type"))
 
-    try:
-        host = module.params["host"].rstrip("/")
-        port = module.params["port"]
-        project_id = module.params["project_id"]
-        inventory_id = module.params["inventory_id"]
 
-        url = f"{host}:{port}/api/project/{project_id}/inventory/{inventory_id}"
-
-        headers = get_auth_headers(
-            session_cookie=module.params.get("session_cookie"),
-            api_token=module.params.get("api_token")
-        )
-        headers["Content-Type"] = "application/json"
-
-        # Start with validated dict
-        payload = dict(module.params["inventory"] or {})
-        payload["project_id"] = project_id
-        payload["id"] = inventory_id
-
-        # Normalize file path alias if provided
-        if payload.get("type") == "file" and payload.get("inventory_file"):
-            payload["inventory"] = payload.pop("inventory_file")
-
-        # Only set inventory_mode if 'type' is being updated
-        if "type" in payload:
-            inv_type = payload["type"]
-            if inv_type == "static":
-                payload["inventory_mode"] = "text"
-            elif inv_type == "static-yaml":
-                payload["inventory_mode"] = "yaml"
-            elif inv_type == "file":
-                payload["inventory_mode"] = "file"
-
-        # Do the PUT
-        body = json.dumps(payload).encode("utf-8")
-        current_inventory, response_body, get_status, _ = semaphore_get_json(
-            url,
-            headers=headers,
-            validate_certs=module.params["validate_certs"]
-        )
-        if get_status != 200 or not isinstance(current_inventory, dict):
-            module.fail_json(
-                msg=f"Failed to fetch current inventory state: HTTP {get_status}",
-                status=get_status,
-                response=response_body,
-            )
-
-        before = {
-            key: current_inventory.get(key)
-            for key in payload.keys()
-        }
-        after = {
-            key: payload.get(key)
-            for key in payload.keys()
-        }
-        changed = before != after
-
-        if module.check_mode:
-            module.exit_json(
-                changed=changed,
-                check_mode=True,
-                before=sanitize_check_mode_value(before),
-                after=sanitize_check_mode_value(after),
-            )
-
-        if not changed:
-            module.exit_json(
-                changed=False,
-                inventory=sanitize_check_mode_value(current_inventory),
-                status=200,
-            )
-
-        response_body, status, _ = semaphore_put(
-            url,
-            body=body,
-            headers=headers,
-            validate_certs=module.params["validate_certs"]
-        )
-
-        if status == 204:
-            # No content, return what we sent
-            module.exit_json(changed=True, inventory=payload, status=status)
-
-        if isinstance(response_body, (bytes, bytearray)):
-            text = response_body.decode() or ""
-        elif isinstance(response_body, str):
-            text = response_body
-        else:
-            module.exit_json(changed=True, inventory=response_body, status=status)
-
-        if status == 200:
-            try:
-                inventory = json.loads(text) if text else {}
-            except Exception:
-                inventory = {"raw": text}
-            module.exit_json(changed=True, inventory=inventory, status=status)
-
-        module.fail_json(msg=f"Failed to update inventory: HTTP {status} - {text}", status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

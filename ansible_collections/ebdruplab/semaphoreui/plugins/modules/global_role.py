@@ -10,7 +10,7 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 description:
   - "List, fetch, create, update or delete records at C(/global-roles)."
-  - "Create issues a POST each time. Update reads the item and writes only when supplied fields differ. Delete requires the item identifier."
+  - "Create reuses a matching record by default. Update writes only changed fields into the current configuration. Delete skips absent records."
   - "Requires global role support. Get permission bits from M(ebdruplab.semaphoreui.global_permissions)."
   - "Required parameters by operation are listed below."
   - "For C(get), C(delete) supply O(role_id)."
@@ -20,6 +20,20 @@ extends_documentation_fragment:
   - ebdruplab.semaphoreui.connection
   - ebdruplab.semaphoreui.connection.auth
 options:
+  state:
+    description:
+      - For C(operation=create), reuse a single match by slug, or by name when the slug is omitted. Multiple matches fail.
+      - Use C(create) to explicitly request a new record each time.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
+  update_method:
+    description: HTTP method for C(operation=update). Both methods use the same comparison and payload.
+    type: str
+    choices: [PUT, POST]
+    default: PUT
+    version_added: "5.1.0"
   operation:
     description: "Operation to perform."
     type: str
@@ -76,6 +90,8 @@ from ..module_utils.semaphore_endpoint import Semaphore
 def main():
     api = Semaphore(
         dict(
+            state=dict(type="str", choices=["present", "create"], default="present"),
+            update_method=dict(type="str", choices=["PUT", "POST"], default="PUT"),
             operation=dict(type="str", required=True, choices=["list", "get", "create", "update", "delete"]),
             role_id=dict(type="int"),
             role=dict(type="dict"),

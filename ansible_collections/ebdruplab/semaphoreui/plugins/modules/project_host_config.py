@@ -10,7 +10,7 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 description:
   - "List, fetch, create, update or delete records at C(/project/{project_id}/host_configs)."
-  - "Create issues a POST each time. Update reads the item and writes only when supplied fields differ. Delete requires the item identifier."
+  - "Create reuses a matching record by default. Update writes only changed fields into the current configuration. Delete skips absent records."
   - "For C(type=host) supply an SSH hostname. For C(type=url) use a Git URL prefix. Requires the host configuration API introduced after v2.18.12."
   - "Required parameters by operation are listed below."
   - "For C(get), C(delete) supply O(host_config_id)."
@@ -24,6 +24,14 @@ options:
     description: "ID of the project."
     type: int
     required: true
+  state:
+    description:
+      - For C(operation=create), reuse a single match by host and, when provided, type. Multiple matches fail.
+      - Use C(create) to explicitly request a new record each time.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
   operation:
     description: "Operation to perform."
     type: str
@@ -83,6 +91,7 @@ def main():
     api = Semaphore(
         dict(
             project_id=dict(type="int", required=True),
+            state=dict(type="str", choices=["present", "create"], default="present"),
             operation=dict(type="str", required=True, choices=["list", "get", "create", "update", "delete"]),
             host_config_id=dict(type="int"),
             host_config=dict(type="dict"),
@@ -99,6 +108,7 @@ def main():
         "host_config_id",
         "host_config",
         "host_configs",
+        match_fields=("host",),
         fields=["type", "host", "ssh_key_id"],
         parent_ids=["project_id"],
     )

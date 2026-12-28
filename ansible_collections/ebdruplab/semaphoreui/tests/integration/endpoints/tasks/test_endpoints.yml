@@ -139,7 +139,7 @@
           failed_when: invalid.status != 400
 
         - name: Configure a disabled schedule
-          ebdruplab.semaphoreui.project_schedule_create:
+          ebdruplab.semaphoreui.project_schedule_create: &make_schedule
             project_id: "{{ project_id }}"
             schedule:
               template_id: "{{ template_id }}"
@@ -148,24 +148,39 @@
               cron_format: "0 0 1 1 *"
           register: schedule
 
+        - name: Repeat creation of the schedule
+          ebdruplab.semaphoreui.project_schedule_create: *make_schedule
+          register: repeat_schedule
+          failed_when: repeat_schedule is failed or repeat_schedule is changed
+
         - name: Change only the schedule name
-          ebdruplab.semaphoreui.project_schedule_update:
+          ebdruplab.semaphoreui.project_schedule_update: &rename_schedule
             project_id: "{{ project_id }}"
             schedule_id: "{{ schedule.schedule.id }}"
             schedule:
               name: New name
           register: renamed
 
+        - name: Repeat the schedule rename
+          ebdruplab.semaphoreui.project_schedule_update: *rename_schedule
+          register: kept_schedule
+          failed_when: kept_schedule is failed or kept_schedule is changed
+
         - name: Create a test integration
-          ebdruplab.semaphoreui.project_integration_create:
+          ebdruplab.semaphoreui.project_integration_create: &make_hook
             project_id: "{{ project_id }}"
             integration:
               template_id: "{{ template_id }}"
               name: Integration test
           register: hook
 
+        - name: Repeat creation of the hook
+          ebdruplab.semaphoreui.project_integration_create: *make_hook
+          register: repeat_hook
+          failed_when: repeat_hook is failed or repeat_hook is changed
+
         - name: Create a header matcher
-          ebdruplab.semaphoreui.project_integration_matcher_create:
+          ebdruplab.semaphoreui.project_integration_matcher_create: &make_matcher
             project_id: "{{ project_id }}"
             integration_id: "{{ hook.integration.id }}"
             matcher:
@@ -175,6 +190,11 @@
               key: X-Branch
               value: main
           register: matcher
+
+        - name: Repeat creation of the matcher
+          ebdruplab.semaphoreui.project_integration_matcher_create: *make_matcher
+          register: repeat_matcher
+          failed_when: repeat_matcher is failed or repeat_matcher is changed
 
         - name: Read a single matcher
           ebdruplab.semaphoreui.project_integration_matcher_get:
@@ -190,7 +210,7 @@
           register: all_matchers
 
         - name: Create a value extractor
-          ebdruplab.semaphoreui.project_integration_extraction_value_create:
+          ebdruplab.semaphoreui.project_integration_extraction_value_create: &make_extractor
             project_id: "{{ project_id }}"
             integration_id: "{{ hook.integration.id }}"
             value:
@@ -199,12 +219,20 @@
               variable: branch
           register: extractor
 
+        - name: Repeat creation of the extractor
+          ebdruplab.semaphoreui.project_integration_extraction_value_create: *make_extractor
+          register: repeat_extractor
+          failed_when: repeat_extractor is failed or repeat_extractor is changed
+
         - name: Read a single value extractor
           ebdruplab.semaphoreui.project_integration_extraction_value_get:
             project_id: "{{ project_id }}"
             integration_id: "{{ hook.integration.id }}"
             value_id: "{{ extractor.extracted_value.id }}"
           register: value
+
+        - name: Repeat writes to integrations and project membership
+          ansible.builtin.include_tasks: repeat_writes.yml
 
         - name: Generate a webhook alias
           ebdruplab.semaphoreui.project_integration_alias:

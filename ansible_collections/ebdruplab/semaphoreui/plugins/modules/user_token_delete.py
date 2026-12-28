@@ -3,17 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_delete, get_auth_headers, exit_check_mode
-
 DOCUMENTATION = r"""
 ---
 module: user_token_delete
 short_description: Delete an API token for the current Semaphore user
 version_added: "1.0.0"
 description:
+  - Check the current account's tokens and skip missing or expired tokens.
   - Deletes a specific API token by ID for the currently authenticated user in Semaphore.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname or IP address of the Semaphore server (e.g., http://localhost).
@@ -66,34 +68,28 @@ deleted:
   returned: always
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            api_token_id=dict(type='str', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True)
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
-    )
+    api = Semaphore(dict(api_token_id=dict(type="str", required=True, no_log=True)), sensitive=True)
+    token_id = api.params["api_token_id"]
+    if not token_id.strip():
+        api.module.fail_json(msg="A token ID is required.")
+    # Modern servers only list eight characters. Never send a shorter or ambiguous prefix.
+    matches = []
+    for row in api.records("/user/tokens"):
+        visible = row.get("id")
+        if not isinstance(visible, str) or not visible:
+            api.module.fail_json(msg="Expected a token ID in the token list.")
+        if visible == token_id or (len(visible) == 8 and token_id.startswith(visible)):
+            matches.append(row)
+        elif visible.startswith(token_id):
+            api.module.fail_json(msg="Supply the entire token ID shown in the token list.")
+    if len(matches) > 1:
+        api.module.fail_json(msg="Several tokens share this prefix.")
+    api.delete("/user/tokens/{api_token_id}", present=bool(matches) and not matches[0].get("expired"))
 
-    url = f"{module.params['host']}:{module.params['port']}/api/user/tokens/{module.params['api_token_id']}"
-    headers = get_auth_headers(module.params['session_cookie'], module.params['api_token'])
 
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        _, status, _ = semaphore_delete(url, headers=headers, validate_certs=module.params["validate_certs"])
-        if status != 204:
-            module.fail_json(msg=f"Failed to delete token: HTTP {status}")
-        module.exit_json(changed=True, deleted=True)
-    except Exception as e:
-        module.fail_json(msg=str(e))
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

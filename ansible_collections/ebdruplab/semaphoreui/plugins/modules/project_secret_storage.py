@@ -10,7 +10,7 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 description:
   - "List, fetch, create, update or delete records at C(/project/{project_id}/secret_storages)."
-  - "Create issues a POST each time. Update reads the item and writes only when supplied fields differ. Delete requires the item identifier."
+  - "Create reuses a matching record by default. Update writes only changed fields into the current configuration. Delete skips absent records."
   - "Provider support depends on the subscription. Supply provider settings as a complete C(params) object. A write-only secret can cause repeated updates."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."
   - "Required parameters by operation are listed below."
@@ -25,6 +25,14 @@ options:
     description: "ID of the project."
     type: int
     required: true
+  state:
+    description:
+      - For C(operation=create), reuse a single match by name. Multiple matches fail.
+      - Use C(create) to explicitly request a new record each time.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
   operation:
     description: "Operation to perform."
     type: str
@@ -87,6 +95,7 @@ def main():
     api = Semaphore(
         dict(
             project_id=dict(type="int", required=True),
+            state=dict(type="str", choices=["present", "create"], default="present"),
             operation=dict(
                 type="str", required=True, choices=["list", "get", "create", "update", "delete", "sync"]
             ),

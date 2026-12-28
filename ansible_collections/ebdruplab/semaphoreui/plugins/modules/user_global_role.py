@@ -81,9 +81,13 @@ def main():
     if p["operation"] == "list":
         api.read(path, "assignments", list)
     elif p["operation"] == "assign":
+        existing = api.lookup(path, {"role_id": p["role_id"]}, parents=("user_id",))
+        if existing is not None:
+            api.module.exit_json(changed=False, status=200, assignment=existing)
         api.write("POST", path, body={"role_id": p["role_id"]}, key="assignment")
     else:
-        api.write("DELETE", path + "/{assignment_id}")
+        existing = api.lookup(path, {"id": p["assignment_id"]}, parents=("user_id",))
+        api.delete(path + "/{assignment_id}", present=existing is not None)
 
 
 if __name__ == "__main__":

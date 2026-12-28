@@ -10,7 +10,7 @@ This Ansible collection provides modules for automating the management of [Semap
 - A Semaphore UI server and credentials with permission for the chosen operations
 
 The release smoke tests run against SQLite. The [API coverage report](docs/API_COVERAGE.md)
-maps 158 modules to 253 of the 269 HTTP operations in Semaphore UI v2.20.26 and flags
+maps 176 modules to 269 of the 269 HTTP operations in Semaphore UI v2.20.26 and flags
 changes since v2.18.12. Some APIs require a particular edition or server configuration.
 
 ## Try the example
@@ -45,12 +45,12 @@ unset SEMAPHORE_API_TOKEN
 
 | Area | Modules |
 |---|---|
-| Authentication | `login`, `login_info`, `login_status`, `login_verify`, `logout` |
+| Authentication | `login`, `login_info`, `login_oidc`, `login_status`, `login_verify`, `logout` |
 | Profile and identities | `user_get`, `user_options`, `user_identity`, `user_ldap_link`, `user_totp`, `user_token_create`, `user_token_get`, `user_token_delete` |
 | Service | `ping`, `info`, `events`, `events_last`, `websocket_status`, `metrics` |
 | Administration | `admin_info`, `audit_events`, `apps_list`, `app`, `cache_clear`, `cluster_info`, `cluster_tasks`, `system_options`, `subscription` |
 | Users and roles | `user_create`, `user_list`, `user_update`, `user_delete`, `user_password_update`, `global_permissions`, `global_role`, `user_global_permissions`, `user_global_role`, `role_manage`, `role_mapping` |
-| Runners | `runner`, `runner_tags`, `project_runner`, `project_runner_tags` |
+| Runners | `runner`, `runner_tags`, `project_runner`, `project_runner_tags`, `runner_agent` |
 | Projects | `project_list`, `project_get`, `project_create`, `project_update`, `project_delete`, `project_backup`, `project_restore`, `project_leave`, `project_cache_clear`, `project_events`, `project_events_last`, `project_notification_test`, `project_stats`, `project_refs`, `project_resource_lookup` |
 | Project membership | `project_role`, `project_role_list`, `project_role_manage`, `project_user_list`, `project_user_get`, `project_user_create`, `project_user_update`, `project_user_delete` |
 | Templates | `project_template_list`, `project_template_get`, `project_template_create`, `project_template_update`, `project_template_delete`, `project_template_description_update`, `project_template_inventory`, `project_template_permission`, `project_template_schedules`, `project_template_stop_all_tasks` |
@@ -67,7 +67,10 @@ unset SEMAPHORE_API_TOKEN
 | Extraction values | `project_integration_extraction_value_list`, `project_integration_extraction_value_get`, `project_integration_extraction_value_create`, `project_integration_extraction_value_update`, `project_integration_extraction_value_delete` |
 | Extraction aliases | `project_integration_extraction_get`, `project_integration_extraction_create`, `project_integration_extraction_update`, `project_integration_extraction_delete` |
 | Workflows | `project_workflow`, `project_workflow_permission`, `project_workflow_run` |
-| Terraform | `project_terraform_alias`, `project_terraform_state`, `terraform_backend_info` |
+| Terraform | `project_terraform_alias`, `project_terraform_state`, `terraform_backend_info`, `terraform_backend` |
+| Project audits | `project_health`, `project_member_audit`, `project_resource_duplicates`, `project_resource_unused`, `project_schedule_conflicts` |
+| Task automation and reports | `project_template_run`, `project_task_retry`, `project_task_wait`, `project_task_summary`, `project_task_overdue`, `project_template_statistics` |
+| Workflow reports | `project_workflow_graph`, `project_workflow_run_summary`, `project_workflow_run_wait`, `project_workflow_statistics` |
 
 ## Usage
 
@@ -75,7 +78,7 @@ Use `module_defaults` to set credentials once per play. The [api action group](m
 includes modules that accept both token and session authentication. For cookie
 authentication, replace `api_token` with `session_cookie` in the group defaults.
 Public endpoints, login, session checks, login verification, token creation,
-webhook triggers, Terraform backend reads and metrics have their own authentication options.
+OIDC exchanges, agent requests, webhook triggers, Terraform backend requests and metrics have their own authentication options.
 
 ```yaml
 - name: Inspect project runners
@@ -103,8 +106,8 @@ update, disable or delete a runner and rotate its registration token. Use
 
 ### Finding a resource by name
 
-Use `project_resource_lookup` to resolve an environment, inventory, key,
-repository, template or view name before an ID-based operation. Matches are
+Use `project_resource_lookup` to resolve an environment, integration, inventory, key,
+repository, schedule, template or view name before an ID-based operation. Matches are
 case-sensitive. A missing name returns `found: false`. Duplicate names fail.
 
 ```yaml
@@ -170,7 +173,13 @@ default to `state: present`. They match the exact, case-sensitive name
 One match returns its existing object and `changed: false`. Multiple matches
 fail before any write. A matching key must have the requested type.
 
-These five modules only ensure existence. Use the corresponding update
+In 5.1.0, schedules and integrations also match by project and name.
+Matchers and extraction values match by name within their integration.
+Users match by username and must have the same email address. A repeat
+creation leaves the password and grants alone. Use `project_user_update`
+to change an existing membership. Role order does not matter.
+
+These create modules only ensure existence. Use the corresponding update
 module with the returned ID to change settings or rotate a key. Check mode
 performs the lookup and previews a missing resource. Use `state: create` to
 skip the lookup and request a new record on each run. Serialize concurrent
@@ -187,6 +196,39 @@ writers since Semaphore does not enforce unique names.
     state: present
   register: deployment_view
 ```
+
+### Managing shared and project resources
+
+For roles, runners, workflows, secret stores, host configurations and
+permission grants, `operation: create` now defaults to `state: present`.
+Use `state: create` to skip the lookup. Roles match by slug when supplied,
+grants by role slug, hosts by host and optional type, and other resources by
+name. Use `operation: update` to change existing settings. For roles and
+runners you can set `update_method: POST` if a proxy blocks the default PUT.
+
+Repeated deletions skip absent objects. Semaphore v2.18.12 with SQLite can
+acknowledge a matcher deletion and still retain the rule. The integration
+rule modules verify removal and fail if the rule remains.
+
+Use `override_secret: false` for metadata-only access key changes.
+Password changes, secret rotation, task submission, webhook triggers and
+token generation are explicit actions. Guard them with a playbook condition
+when they should run only once.
+
+### Protocol-specific calls
+
+- `login_oidc` starts a login or submits an unconsumed provider callback.
+  The caller handles the interactive step. No redirects are followed.
+- `runner_agent` uses runner credentials for registration, polling,
+  progress reports and unregistration. Polling can consume cache requests
+  and returns job counts only. Avoid polling a live agent's queue.
+- `terraform_backend` supports explicit lock, update and unlock requests.
+  Prefer Terraform for normal operations. For maintenance, use one unique
+  lock ID, take a backup, and release a successfully acquired lock in an
+  `always` block. Updates compare the full state, lineage and serial.
+
+Use HTTPS and `no_log: true` for all three modules. See the module examples
+in `ansible-doc` for their credentials and check-mode behavior.
 
 ### Preventing duplicate projects and variable groups
 
@@ -224,9 +266,10 @@ resource.
 ```
 
 The same `state` and `id` pattern is available in
-`project_environment_create`. For existing environment secrets, use
-`project_environment_update`, which can update matching secrets instead of
-creating new secret records.
+`project_environment_create`. It compares JSON by content and adds missing
+secrets by name and type. Semaphore does not expose stored secret values.
+To rotate a secret, pass it to `project_environment_update`. Each explicit
+rotation reports a change.
 
 
 ### Example Playbook – Logging in, Creating a Project, and Uploading a Key

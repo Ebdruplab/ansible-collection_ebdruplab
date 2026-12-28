@@ -1,6 +1,6 @@
 namespace: ebdruplab
 name: semaphoreui
-version: 5.0.2
+version: 5.1.0
 readme: README.md
 authors:
   - Kristian Ebdrup <kristian@ebdruplab.dk>

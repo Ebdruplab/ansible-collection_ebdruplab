@@ -10,7 +10,7 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 description:
   - "List, fetch, create, update or delete records at C(/project/{project_id}/workflows)."
-  - "Create issues a POST each time. Update reads the item and writes only when supplied fields differ. Delete requires the item identifier."
+  - "Create reuses a matching record by default. Update writes only changed fields into the current configuration. Delete skips absent records."
   - "Requires workflow support. Updating a workflow creates a revision. Supply full arrays when replacing nodes, edges or survey variables."
   - "Required parameters by operation are listed below."
   - "For C(get), C(delete), C(revision_list) supply O(workflow_id)."
@@ -25,6 +25,14 @@ options:
     description: "ID of the project."
     type: int
     required: true
+  state:
+    description:
+      - For C(operation=create), reuse a single match by name. Multiple matches fail.
+      - Use C(create) to explicitly request a new record each time.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
   operation:
     description: "Operation to perform."
     type: str
@@ -95,6 +103,7 @@ def main():
     api = Semaphore(
         dict(
             project_id=dict(type="int", required=True),
+            state=dict(type="str", choices=["present", "create"], default="present"),
             operation=dict(
                 type="str",
                 required=True,

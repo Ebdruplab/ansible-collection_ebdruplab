@@ -79,3 +79,51 @@
       - template_first is changed and template_again is not changed
       - template_again.template.id == template_first.template.id
       - view_again is not changed and view_again.view.id == test_view.view.id
+
+- name: Rename the inventory without changing the contents
+  ebdruplab.semaphoreui.project_inventory_update: &rename_inventory
+    project_id: "{{ project_id }}"
+    inventory_id: "{{ inventory_first.inventory.id }}"
+    inventory:
+      name: Renamed inventory
+  register: renamed_inventory
+
+- name: Repeat the inventory rename
+  ebdruplab.semaphoreui.project_inventory_update: *rename_inventory
+  register: kept_inventory
+
+- name: Update the repository branch only
+  ebdruplab.semaphoreui.project_repository_update: &edit_repository
+    project_id: "{{ project_id }}"
+    repository_id: "{{ repo_first.repository.id }}"
+    repository:
+      git_branch: stable
+  register: edited_repository
+
+- name: Repeat the branch update
+  ebdruplab.semaphoreui.project_repository_update: *edit_repository
+  register: kept_repository
+
+- name: Rename a key without sending its password
+  ebdruplab.semaphoreui.project_key_update: &rename_key
+    project_id: "{{ project_id }}"
+    key_id: "{{ key_first.key.id }}"
+    type: login_password
+    name: Renamed login
+    override_secret: false
+  register: renamed_key
+
+- name: Repeat the key rename
+  ebdruplab.semaphoreui.project_key_update: *rename_key
+  register: kept_key
+
+- name: Verify the original content and credentials are still selected
+  ansible.builtin.assert:
+    that:
+      - renamed_inventory is changed and kept_inventory is not changed
+      - kept_inventory.inventory.inventory == 'localhost'
+      - kept_inventory.inventory.ssh_key_id == key_first.key.id
+      - edited_repository is changed and kept_repository is not changed
+      - kept_repository.repository.git_url == repo_first.repository.git_url
+      - kept_repository.repository.ssh_key_id == key_first.key.id
+      - renamed_key is changed and kept_key is not changed

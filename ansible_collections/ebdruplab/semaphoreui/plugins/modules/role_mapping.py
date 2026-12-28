@@ -99,9 +99,13 @@ def main():
         api.read("/role_mappings", "mappings", list)
     elif p["operation"] == "create":
         body = {k: p[k] for k in ("provider", "group", "project_id", "role")}
+        existing = api.lookup("/role_mappings", body)
+        if existing is not None:
+            api.module.exit_json(changed=False, status=200, mapping=existing)
         api.write("POST", "/role_mappings", body=body, key="mapping")
     else:
-        api.write("DELETE", "/role_mappings/{mapping_id}")
+        existing = api.lookup("/role_mappings", {"id": p["mapping_id"]})
+        api.delete("/role_mappings/{mapping_id}", present=existing is not None)
 
 
 if __name__ == "__main__":

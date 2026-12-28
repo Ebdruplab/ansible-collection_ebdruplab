@@ -86,11 +86,10 @@ def main():
     elif op == "set_active":
         api.set_field("POST", path + "/active", "active")
     elif op == "delete":
-        api.write("DELETE", path)
+        api.delete(path)
     elif op == "create":
-        apps, _, _ = api.fetch("/apps", list)
-        if any(a["id"] == p["app_id"] for a in apps):
-            api.module.fail_json(msg="Application already exists. Use operation=update.")
+        if api.lookup("/apps", {"id": p["app_id"]}) is not None:
+            api.module.exit_json(changed=False, status=200)
         api.write("POST", path, body=p["app"])
     else:
         current, _, _ = api.fetch(path, dict)

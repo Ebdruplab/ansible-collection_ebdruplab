@@ -3,17 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_delete, get_auth_headers, exit_check_mode
-
 DOCUMENTATION = r'''
 ---
 module: project_task_delete
 short_description: Delete a task from a Semaphore project
 version_added: "1.0.0"
 description:
+  - Check for the resource first and report no change if it is already absent.
   - Deletes a task (including its output) from the specified Semaphore project.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname or IP of the Semaphore server (e.g. http://localhost).
@@ -78,54 +80,19 @@ status:
   returned: always
 '''
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            project_id=dict(type='int', required=True),
-            task_id=dict(type='int', required=True),
-            validate_certs=dict(type='bool', default=True),
+    api = Semaphore(
+        dict(
+            project_id=dict(type="int", required=True),
+            task_id=dict(type="int", required=True),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+        sensitive=True,
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    task_id = module.params["task_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/project/{project_id}/tasks/{task_id}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        _, status, _ = semaphore_delete(
-            url=url,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status != 204:
-            module.fail_json(msg=f"DELETE failed with status {status}", status=status)
-
-        module.exit_json(changed=True, msg="Task deleted successfully.", status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    api.delete("/project/{project_id}/tasks/{task_id}", message="Task deleted successfully.")
 
 
 if __name__ == "__main__":
     main()
-

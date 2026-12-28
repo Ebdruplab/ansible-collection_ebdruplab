@@ -3,20 +3,20 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_project import membership_roles
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r"""
 ---
 module: project_user_create
 short_description: Link a user to a Semaphore project with a role
 version_added: "2.0.0"
 description:
+  - Compare manual role slugs regardless of order. Use M(ebdruplab.semaphoreui.project_user_update) to change existing grants.
   - Adds an existing user to a project with a specific role.
   - Supply one built-in role label or a list of role slugs.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Base URL of the Semaphore server including scheme, e.g. C(http://localhost).
@@ -107,12 +107,13 @@ user:
   returned: success
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_project import manage_membership
+
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
+    api = Semaphore(
+        dict(
             project_id=dict(type="int", required=True),
             user=dict(
                 type="dict",
@@ -125,55 +126,10 @@ def main():
                     roles=dict(type="list", elements="str"),
                 ),
             ),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
     )
+    manage_membership(api, create=True)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    user = module.params["user"] or {}
-    user_id = user.get("user_id")
-
-    url = f"{host}:{port}/api/project/{project_id}/users"
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-    headers.setdefault("Accept", "application/json")
-
-    payload = dict(membership_roles(module), user_id=user_id)
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        resp_body, status, _ = semaphore_post(
-            url=url, body=body, headers=headers, validate_certs=module.params["validate_certs"]
-        )
-
-        if status == 204:
-            module.exit_json(changed=True, status=status, user=dict(payload, project_id=project_id))
-
-        if status in (200, 201):
-            text = resp_body.decode() if isinstance(resp_body, (bytes, bytearray)) else resp_body
-            try:
-                obj = json.loads(text) if isinstance(text, str) else text
-            except Exception:
-                obj = {"raw": text}
-            module.exit_json(changed=True, status=status, user=obj)
-
-        text = resp_body.decode() if isinstance(resp_body, (bytes, bytearray)) else str(resp_body)
-        module.fail_json(msg=f"POST failed with status {status}: {text}", status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
 
 if __name__ == "__main__":
     main()

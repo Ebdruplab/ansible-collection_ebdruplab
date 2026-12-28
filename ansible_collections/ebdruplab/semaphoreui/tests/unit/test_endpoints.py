@@ -10,8 +10,9 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from ansible.module_utils.common.arg_spec import ModuleArgumentSpecValidator
-from ansible_collections.ebdruplab.semaphoreui.plugins.module_utils import semaphore_endpoint as client
-
+from ansible_collections.ebdruplab.semaphoreui.plugins.module_utils import (
+    semaphore_endpoint as client,
+)
 
 PROJECT = "/project/7"
 BASE = "https://semaphore.example.org:443/prefix/api"
@@ -150,6 +151,8 @@ def routes():
         yield "GET", item, name, dict(selected, operation="get"), {}
         yield "POST", path, name, {**parent, "operation": "create", payload: new}, {}
         yield "PUT", item, name, {**selected, "operation": "update", payload: value}, None
+        if identifier in ("role_id", "role_slug", "runner_id"):
+            yield "POST", item, name, {**selected, "operation": "update", "update_method": "POST", payload: value}, None
         yield "DELETE", item, name, dict(selected, operation="delete"), None
         if identifier == "runner_id":
             yield "POST", item + "/active", name, dict(selected, operation="set_active", active=False), None
@@ -239,14 +242,28 @@ def routes():
 
 
 def preflight(method, name, params):
+    if name == "global_task" and method == "DELETE":
+        return [Response([{"task_id": 5}])]
+    if name == "user_identity" and method == "DELETE":
+        return [Response([{"type": "oidc", "provider": "example"}])]
+    if name == "project_leave":
+        return [Response([{"id": 7}])]
+    if name == "project_workflow_run" and params.get("operation") == "stop":
+        return [Response({"run": {"id": 6, "status": "running"}})]
     if name == "project_view_positions":
         return [Response([{"id": 4, "position": 0}])]
     if name == "project_integration_alias" and method == "DELETE":
         return [Response([{"id": 8}])]
     if name == "project_template_inventory":
         return [Response({"template_id": 9 if params["operation"] == "detach" else None})]
-    if name == "app" and params["operation"] == "create":
+    if name in ("role_mapping", "user_global_role") and method == "DELETE":
+        return [Response([{"id": 2}])]
+    if params.get("operation") in ("create", "assign") and name not in ("project_integration_alias", "project_terraform_alias"):
         return [Response([])]
+    if params.get("operation") == "delete" and name != "subscription":
+        return [Response({"id": 8})]
+    if params.get("operation") == "update":
+        return [Response({})]
     if method == "PUT" or params.get("operation") in ("set_active", "set"):
         return [Response({})]
     return []

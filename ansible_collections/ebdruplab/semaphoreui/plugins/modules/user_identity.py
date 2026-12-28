@@ -9,7 +9,7 @@ version_added: "5.0.0"
 author:
   - "Kristian Ebdrup (@kris9854)"
 description:
-  - "List or unlink external identities for a user."
+  - "List external identities or unlink a matching provider if it is still linked."
   - "Required parameters by operation are listed below."
   - "For C(unlink) supply O(identity_type), O(provider)."
 extends_documentation_fragment:
@@ -71,10 +71,13 @@ def main():
             ["operation", "unlink", ["identity_type", "provider"]],
         ],
     )
+    path = "/users/{user_id}/identities"
     if api.params["operation"] == "list":
-        api.read("/users/{user_id}/identities", "identities", list)
+        api.read(path, "identities", list)
     else:
-        api.write("DELETE", "/users/{user_id}/identities/{identity_type}/{provider}")
+        match = {"type": api.params["identity_type"], "provider": api.params["provider"]}
+        existing = api.lookup(path, match, parents=("user_id",), identifier="provider")
+        api.delete(path + "/{identity_type}/{provider}", present=existing is not None)
 
 
 if __name__ == "__main__":

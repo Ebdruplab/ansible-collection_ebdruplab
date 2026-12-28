@@ -3,17 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_delete, get_auth_headers, exit_check_mode
-
 DOCUMENTATION = r"""
 ---
 module: user_delete
 short_description: Delete a user in Semaphore
 version_added: "1.0.0"
 description:
+  - Check for the resource first and report no change if it is already absent.
   - Deletes a user by user ID in the Semaphore system.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname or IP of the Semaphore server (including protocol).
@@ -66,49 +68,18 @@ deleted:
   returned: always
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            user_id=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
+    api = Semaphore(
+        dict(
+            user_id=dict(type="int", required=True),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
+        sensitive=True,
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    user_id = module.params["user_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/users/{user_id}"
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        _, status, _ = semaphore_delete(
-            url, headers=headers, validate_certs=validate_certs
-        )
-
-        if status != 204:
-            module.fail_json(msg=f"Failed to delete user: HTTP {status}")
-
-        module.exit_json(changed=True, deleted=True)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    api.delete("/users/{user_id}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

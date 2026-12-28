@@ -31,6 +31,7 @@ action_groups:
     - project_events
     - project_events_last
     - project_get
+    - project_health
     - project_host_config
     - project_integration_alias
     - project_integration_create
@@ -64,6 +65,7 @@ action_groups:
     - project_key_update
     - project_leave
     - project_list
+    - project_member_audit
     - project_notification_test
     - project_refs
     - project_repository_branches
@@ -73,7 +75,9 @@ action_groups:
     - project_repository_list
     - project_repository_playbooks
     - project_repository_update
+    - project_resource_duplicates
     - project_resource_lookup
+    - project_resource_unused
     - project_restore
     - project_role
     - project_role_list
@@ -81,6 +85,7 @@ action_groups:
     - project_runner
     - project_runner_tags
     - project_schedule_active
+    - project_schedule_conflicts
     - project_schedule_create
     - project_schedule_delete
     - project_schedule_get
@@ -99,10 +104,14 @@ action_groups:
     - project_task_list
     - project_task_logs
     - project_task_output_get
+    - project_task_overdue
     - project_task_raw_output
     - project_task_reject
+    - project_task_retry
     - project_task_stages
     - project_task_start
+    - project_task_summary
+    - project_task_wait
     - project_tasks_list
     - project_template_create
     - project_template_delete
@@ -111,7 +120,9 @@ action_groups:
     - project_template_inventory
     - project_template_list
     - project_template_permission
+    - project_template_run
     - project_template_schedules
+    - project_template_statistics
     - project_template_stop_all_tasks
     - project_template_update
     - project_terraform_alias
@@ -130,8 +141,12 @@ action_groups:
     - project_view_templates
     - project_view_update
     - project_workflow
+    - project_workflow_graph
     - project_workflow_permission
     - project_workflow_run
+    - project_workflow_run_summary
+    - project_workflow_run_wait
+    - project_workflow_statistics
     - role_manage
     - role_mapping
     - runner

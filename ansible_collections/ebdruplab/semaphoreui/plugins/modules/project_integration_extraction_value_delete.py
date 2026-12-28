@@ -3,18 +3,20 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_delete, get_auth_headers, exit_check_mode
-
 DOCUMENTATION = r"""
 ---
 module: project_integration_extraction_value_delete
 short_description: Delete an integration extracted value in a Semaphore project
 version_added: "2.0.0"
 description:
+  - Check for the resource first and report no change if it is already absent.
   - Removes a specific extracted value rule from an integration.
 
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Base URL of the Semaphore server (e.g. C(http://localhost)).
@@ -36,6 +38,7 @@ options:
     type: int
     required: true
   extractvalue_id:
+    aliases: [value_id]
     description:
       - ID of the extracted value to delete.
     type: int
@@ -95,59 +98,21 @@ changed:
   returned: always
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_integration import delete_rule
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
+    api = Semaphore(
+        dict(
             project_id=dict(type="int", required=True),
             integration_id=dict(type="int", required=True),
-            extractvalue_id=dict(type="int", required=True),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
+            extractvalue_id=dict(type="int", required=True, aliases=["value_id"]),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+        sensitive=True,
     )
+    delete_rule(api, "extractvalue_id")
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    integration_id = module.params["integration_id"]
-    extractvalue_id = module.params["extractvalue_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = (
-        f"{host}:{port}/api/project/{project_id}"
-        f"/integrations/{integration_id}/values/{extractvalue_id}"
-    )
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_delete(
-            url=url, headers=headers, validate_certs=validate_certs
-        )
-
-        if status == 204:
-            module.exit_json(changed=True, status=status)
-
-        text = (
-            response_body.decode()
-            if isinstance(response_body, (bytes, bytearray))
-            else str(response_body)
-        )
-        module.fail_json(msg=f"DELETE failed with status {status}: {text}", status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
 
 if __name__ == "__main__":
     main()

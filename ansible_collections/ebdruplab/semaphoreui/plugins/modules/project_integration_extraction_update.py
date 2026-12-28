@@ -3,19 +3,21 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_put, get_auth_headers, exit_check_mode
-import json
 DOCUMENTATION = r"""
 ---
 module: project_integration_extraction_update
 short_description: Update an extracted value rule on a Semaphore integration
 version_added: "2.0.0"
 description:
+  - Read the current configuration, preserve omitted fields and skip unchanged writes.
   - Update one or more fields of an existing Integration Extracted Value
     attached to a Semaphore project integration.
 
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Base URL of the Semaphore server (e.g. C(http://localhost)).
@@ -37,6 +39,7 @@ options:
     type: int
     required: true
   extractvalue_id:
+    aliases: [value_id]
     description:
       - ID of the extracted value to update.
     type: int
@@ -55,12 +58,10 @@ options:
         description:
           - Where to read the value from in the incoming request.
         type: str
-        choices: [body, headers, query]
       body_data_type:
         description:
           - Data type of the request body when C(value_source=body).
         type: str
-        choices: [json, text]
       key:
         description:
           - Key or path to extract (e.g. C(result.id) for JSON body, or a header/query key).
@@ -73,7 +74,6 @@ options:
         description:
           - Target variable bucket.
         type: str
-        choices: [environment, extra]
   session_cookie:
     description:
       - Session cookie for authentication. Use this or C(api_token).
@@ -128,86 +128,20 @@ changed:
   returned: always
 """
 
+from ..module_utils.semaphore_integration import manage_rule
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            integration_id=dict(type="int", required=True),
-            extractvalue_id=dict(type="int", required=True),
-            extraction=dict(
-                type="dict",
-                required=True,
-                options=dict(
-                    name=dict(type="str", required=False),
-                    value_source=dict(type="str", required=False),
-                    body_data_type=dict(type="str", required=False),
-                    key=dict(type="str", required=False),
-                    variable=dict(type="str", required=False),
-                    variable_type=dict(type="str", required=False),
-                ),
-            ),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+    fields = dict(
+        name=dict(type="str", required=False),
+        value_source=dict(type="str", required=False),
+        body_data_type=dict(type="str", required=False),
+        key=dict(type="str", required=False),
+        variable=dict(type="str", required=False),
+        variable_type=dict(type="str", required=False),
     )
+    manage_rule("extraction", fields, create=False)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    integration_id = module.params["integration_id"]
-    extractvalue_id = module.params["extractvalue_id"]
-    validate_certs = module.params["validate_certs"]
-
-    updates = dict(module.params["extraction"] or {})
-    allowed = ("name", "value_source", "body_data_type", "key", "variable", "variable_type")
-    payload = {k: v for k, v in updates.items() if k in allowed and v is not None}
-
-    if not payload:
-        module.fail_json(msg="extraction must include at least one updatable field.")
-
-    url = (
-        f"{host}:{port}/api/project/{project_id}/integrations/"
-        f"{integration_id}/values/{extractvalue_id}"
-    )
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-    headers.setdefault("Accept", "application/json")
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_put(
-            url=url, body=body, headers=headers, validate_certs=validate_certs
-        )
-
-        if status == 204:
-            module.exit_json(changed=True, status=status, extraction=payload)
-
-        if status == 200:
-            # Some servers may return the updated object
-            text = response_body.decode() if isinstance(response_body, (bytes, bytearray)) else response_body
-            try:
-                obj = json.loads(text) if text else {}
-            except Exception:
-                obj = {"raw": text}
-            module.exit_json(changed=True, status=status, extraction=obj)
-
-        text = response_body.decode() if isinstance(response_body, (bytes, bytearray)) else str(response_body)
-        module.fail_json(msg=f"PUT failed with status {status}: {text}", status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
 
 if __name__ == "__main__":
     main()

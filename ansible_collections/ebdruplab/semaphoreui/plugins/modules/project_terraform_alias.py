@@ -97,7 +97,7 @@ def main():
     elif op == "get":
         api.read(item, "alias", dict)
     elif op == "delete":
-        api.write("DELETE", item)
+        api.delete(item)
     else:
         body = {key: p[key] for key in ("inventory_id", "project_id", "auth_key_id")}
         if op == "create":

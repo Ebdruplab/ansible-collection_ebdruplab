@@ -58,30 +58,13 @@ status:
   returned: success
 """
 
-from base64 import b64encode
-
-from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_terraform import backend_client, validate_state
 
 
 def main():
-    api = Semaphore(
-        {
-            "alias": {"type": "str", "required": True, "no_log": True},
-            "username": {"type": "str", "required": True},
-            "password": {"type": "str", "required": True, "no_log": True},
-        },
-        authenticated=False,
-        sensitive=True,
-    )
-    username, password = api.params["username"], api.params["password"]
-    if not username or ":" in username or not password:
-        api.module.fail_json(msg="Supply a backend username without a colon and a non-empty password.")
-    credentials = b64encode(f"{username}:{password}".encode()).decode("ascii")
-    state, status, _ = api.fetch(
-        "/terraform/{alias}", dict, headers={"Authorization": "Basic " + credentials}
-    )
-    if any(type(state.get(k)) is not int or state[k] < 0 for k in ("version", "serial")):
-        api.module.fail_json(msg="Expected Terraform state with a version and serial.", status=status)
+    api, headers = backend_client()
+    state, status, _ = api.fetch("/terraform/{alias}", dict, headers=headers)
+    validate_state(api, state)
     api.module.exit_json(changed=False, status=status, version=state["version"], serial=state["serial"])
 
 

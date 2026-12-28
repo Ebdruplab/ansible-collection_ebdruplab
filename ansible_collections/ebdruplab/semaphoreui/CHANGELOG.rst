@@ -1,6 +1,25 @@
 Changelog
 =========
 
+Version 5.1.0
+-------------
+
+- Added repeat-run checks for schedules, integrations, rules, accounts,
+  memberships, role assignments and shared resources. Use ``state=create``
+  for unconditional creation where supported. Updates preserve omitted
+  profile fields, integration settings, inventory and repository settings.
+- Compare environment JSON by content and reuse matching secrets by
+  name and type. Skip redundant metadata-only key updates and stop
+  requests for completed tasks and workflows.
+- Check membership roles without relying on order. Skip missing resources
+  on deletion and verify integration rule removal, including old servers
+  that return success without deleting the rule.
+- Added optional POST updates to the five role and runner modules, and
+  introduced ``login_oidc``, ``runner_agent`` and ``terraform_backend``.
+  The coverage report maps all 269 HTTP operations on Semaphore v2.20.26.
+- Included project audits, task submission and waiting, workflow graphs
+  and activity reports in the module inventory and API action group.
+
 Version 5.0.2
 -------------
 
