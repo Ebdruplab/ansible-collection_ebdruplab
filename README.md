@@ -176,13 +176,6 @@ Each collection can be built and installed independently.
 ## Contributing
 
 * Open issues and PRs against this repo.
-* Use this author entry in every module's `DOCUMENTATION` block.
-
-  ```yaml
-  author:
-    - "Kristian Ebdrup (@kris9854)"
-  ```
-
 * Keep module docs (`DOCUMENTATION`, `EXAMPLES`, `RETURN`) valid so `ansible-doc` works.
 * Validate module documentation using:
 
