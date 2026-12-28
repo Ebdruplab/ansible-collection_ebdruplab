@@ -10,7 +10,7 @@ author:
   - "Kristian Ebdrup (@kris9854)"
 description:
   - "Remove the authenticated user from a project using C(DELETE /project/{project_id}/me)."
-  - "This action runs once per invocation outside check mode."
+  - "Skip projects absent from the current account’s project list."
 extends_documentation_fragment:
   - ebdruplab.semaphoreui.connection
   - ebdruplab.semaphoreui.connection.auth
@@ -47,7 +47,8 @@ def main():
             project_id=dict(type="int", required=True),
         ),
     )
-    api.write("DELETE", "/project/{project_id}/me")
+    project = api.lookup("/projects", {"id": api.params["project_id"]})
+    api.delete("/project/{project_id}/me", present=project is not None)
 
 
 if __name__ == "__main__":

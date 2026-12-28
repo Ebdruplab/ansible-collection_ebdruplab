@@ -3,18 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_put, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r'''
 ---
 module: user_update
 short_description: Update a Semaphore user
 version_added: "1.0.0"
 description:
+  - Supply only the fields to change. Omitted profile fields and privileges are preserved.
   - Updates user information including name, username, email, alert flag, and admin privileges.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     type: str
     required: true
@@ -29,23 +30,18 @@ options:
     description: ID of the user to update.
   name:
     type: str
-    required: true
     description: Full name of the user.
   username:
     type: str
-    required: true
     description: Username for login.
   email:
     type: str
-    required: true
     description: User's email address.
   alert:
     type: bool
-    default: false
     description: Whether the user should receive alerts.
   admin:
     type: bool
-    default: false
     description: Whether the user has admin privileges.
   session_cookie:
     type: str
@@ -86,65 +82,42 @@ updated:
   returned: always
 '''
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            user_id=dict(type='int', required=True),
-            name=dict(type='str', required=True),
-            username=dict(type='str', required=True),
-            email=dict(type='str', required=True),
-            alert=dict(type='bool', default=False),
-            admin=dict(type='bool', default=False),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
+    api = Semaphore(
+        dict(
+            user_id=dict(type="int", required=True),
+            name=dict(type="str"),
+            username=dict(type="str"),
+            email=dict(type="str"),
+            alert=dict(type="bool"),
+            admin=dict(type="bool"),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
+        sensitive=True,
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    user_id = module.params["user_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/users/{user_id}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    payload = {
-        "name": module.params["name"],
-        "username": module.params["username"],
-        "email": module.params["email"],
-        "alert": module.params["alert"],
-        "admin": module.params["admin"],
-    }
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        _, status, _ = semaphore_put(
-            url=url,
-            body=body,
-            headers=headers,
-            validate_certs=validate_certs
+    path = "/users/{user_id}"
+    fields = ("name", "username", "email", "alert", "admin")
+    desired = {k: api.params[k] for k in fields if api.params[k] is not None}
+    if not desired:
+        api.module.fail_json(msg="Supply at least one profile field to update.")
+    current, status, _ = api.fetch(path, dict)
+    if current.get("id", api.params["user_id"]) != api.params["user_id"]:
+        api.module.fail_json(msg="Unexpected user ID.")
+    if all(current.get(k, False if k in ("admin", "alert") else None) == v for k, v in desired.items()):
+        api.module.exit_json(changed=False, updated=False, status=status)
+    payload = {k: current[k] for k in (*fields, "external", "pro") if k in current}
+    payload.update(desired, id=api.params["user_id"])
+    if not all(payload.get(k) for k in ("name", "username", "email")):
+        api.module.fail_json(
+            msg="Incomplete profile. Supply the name, username and email or check read permissions."
         )
+    if api.module.check_mode:
+        api.module.exit_json(changed=True, updated=False, check_mode=True, skipped_execution=True)
+    _, status, _ = api.call("PUT", path, body=payload)
+    api.module.exit_json(changed=True, updated=True, status=status)
 
-        if status != 204:
-            module.fail_json(msg=f"Failed to update user: HTTP {status}", status=status)
 
-        module.exit_json(changed=True, updated=True)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

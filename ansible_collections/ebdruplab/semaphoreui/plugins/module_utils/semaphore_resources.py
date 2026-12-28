@@ -3,6 +3,7 @@
 
 import json
 
+from .semaphore_api import sanitize_check_mode_value
 from .semaphore_endpoint import Semaphore
 
 RESOURCES = {
@@ -13,51 +14,28 @@ RESOURCES = {
     "template": "templates",
     "view": "views",
 }
+LOOKUP_RESOURCES = {**RESOURCES, "integration": "integrations", "schedule": "schedules"}
+
+
+def canonical_json(value):
+    """Compare JSON by content without changing the representation sent to Semaphore."""
+    if value in ("", None):
+        return "{}"
+    try:
+        return json.dumps(json.loads(value) if isinstance(value, str) else value, sort_keys=True)
+    except ValueError:
+        return value
 
 
 def resource_path(kind):
-    return "/project/{project_id}/" + RESOURCES[kind]
-
-
-def resource_records(api, kind):
-    """Treat a JSON null slice as empty, but never create after a broken or partial read."""
-    if api.params["project_id"] <= 0:
-        api.module.fail_json(msg="Supply a positive project ID.")
-    raw, status, headers = api.call("GET", resource_path(kind), text=True)
-    if status != 200 or headers.get("X-Has-Next", "").lower() == "true":
-        api.module.fail_json(msg="Expected a complete resource list.", status=status)
-    try:
-        records = json.loads(raw)
-    except (TypeError, ValueError):
-        api.module.fail_json(msg="Invalid resource list from Semaphore.", status=status)
-    if records is None:
-        return []
-    field = "title" if kind == "view" else "name"
-    if not isinstance(records, list) or any(
-        not isinstance(row, dict)
-        or not isinstance(row.get(field), str)
-        or row.get("project_id", api.params["project_id"]) != api.params["project_id"]
-        for row in records
-    ):
-        api.module.fail_json(msg="Unexpected resource list from Semaphore.", status=status)
-    return records
+    return "/project/{project_id}/" + LOOKUP_RESOURCES[kind]
 
 
 def find_unique(api, kind, name):
-    if not isinstance(name, str) or not name.strip():
-        api.module.fail_json(msg="Supply a non-empty resource name or view title.")
+    if api.params["project_id"] <= 0:
+        api.module.fail_json(msg="Supply a positive project ID.")
     field = "title" if kind == "view" else "name"
-    matches = [row for row in resource_records(api, kind) if row[field] == name]
-    if len(matches) > 1:
-        api.module.fail_json(
-            msg="Several resources have this name. Resolve duplicates or use an ID-based module."
-        )
-    if not matches:
-        return None
-    item = matches[0]
-    if type(item.get("id")) is not int or item["id"] <= 0:
-        api.module.fail_json(msg="The matching resource has no valid ID.")
-    return item
+    return api.lookup(resource_path(kind), {field: name}, parents=("project_id",))
 
 
 def create_api(**options):
@@ -101,3 +79,44 @@ def create_if_missing(api, kind, payload):
             msg="Unexpected create response. Check the project before retrying.", status=status
         )
     return public_result(kind, result), status
+
+
+def update_resource(api, kind, desired, fields, required):
+    """Compare only managed fields, then build a full replacement from writable fields."""
+    identifier = kind + "_id"
+    path = resource_path(kind) + "/{" + identifier + "}"
+    identity = {"id": api.params[identifier], "project_id": api.params["project_id"]}
+    if any(v <= 0 for v in identity.values()):
+        api.module.fail_json(msg="Supply positive project and resource IDs.")
+    current, status, _ = api.fetch(path, dict)
+    if status != 200 or any(current.get(k, v) != v for k, v in identity.items()):
+        api.module.fail_json(msg="Mismatched or incomplete resource response.", status=status)
+    if kind == "inventory" and "inventory_file" in desired:
+        if desired.get("type", current.get("type")) != "file":
+            api.module.fail_json(msg="inventory_file requires a file inventory.")
+        desired["inventory"] = desired.pop("inventory_file")
+    before = {k: current.get(k) for k in desired}
+    payload = {k: current[k] for k in fields if k in current}
+    payload.update(desired)
+    payload.update(identity)
+    if any(payload.get(k) in (None, "") for k in required):
+        api.module.fail_json(msg=f"Incomplete {kind}. Supply the missing fields or check read permissions.")
+    if kind == "inventory":
+        if payload["type"] == "file" and (not payload.get("inventory") or not payload.get("repository_id")):
+            api.module.fail_json(msg="A file inventory requires a repository and path.")
+        if payload["type"] in ("static", "static-yaml") and current.get("type") == "file":
+            payload["repository_id"] = None
+    changed = before != desired
+    if api.module.check_mode:
+        api.module.exit_json(
+            changed=changed,
+            check_mode=True,
+            before=sanitize_check_mode_value(before),
+            after=sanitize_check_mode_value(desired),
+        )
+    if not changed:
+        api.module.exit_json(changed=False, status=status, **{kind: sanitize_check_mode_value(current)})
+    data, status, _ = api.call("PUT", path, body=payload)
+    if data is None:
+        data = payload if kind == "inventory" else {}
+    api.module.exit_json(changed=True, status=status, **{kind: data})

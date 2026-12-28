@@ -74,7 +74,8 @@ def main():
             data = next((t for t in data if t.get("task_id") == p["task_id"]), None)
         api.module.exit_json(changed=False, status=status, task=data)
     else:
-        api.write("DELETE", "/tasks/{task_id}")
+        task = api.lookup("/tasks", {"task_id": p["task_id"]}, identifier="task_id")
+        api.delete("/tasks/{task_id}", present=task is not None)
 
 
 if __name__ == "__main__":

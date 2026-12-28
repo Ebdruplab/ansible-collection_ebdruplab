@@ -68,6 +68,18 @@
         that:
           - (repeated_present_project.project.id | int) == (create_project.project.id | int)
 
+    - name: Preview the new environment without creating it
+      ebdruplab.semaphoreui.project_environment_create:
+        host: "{{ semaphore_host }}"
+        port: "{{ semaphore_port }}"
+        session_cookie: "{{ login_result.session_cookie }}"
+        project_id: "{{ create_project.project.id }}"
+        environment:
+          name: "{{ test_env_name }}"
+      check_mode: true
+      register: new_environment_preview
+      failed_when: new_environment_preview is failed or new_environment_preview is not changed
+
     - name: "Create environment"
       ebdruplab.semaphoreui.project_environment_create:
         host: "{{ semaphore_host }}"
@@ -98,10 +110,13 @@
         state: present
         environment:
           name: "{{ test_env_name }}"
-          extra_variables:
-            key: "value"
+          extra_variables: '{"key":"value"}'
           env:
             KEY: "value"
+          secrets:
+            - name: dummy
+              type: env
+              secret: value
       register: env_present
 
     - name: "Assert state present found the original environment"

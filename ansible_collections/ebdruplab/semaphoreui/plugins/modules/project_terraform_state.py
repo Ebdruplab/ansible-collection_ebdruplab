@@ -89,7 +89,7 @@ def main():
     elif op == "get":
         api.read(path + "/{state_id}", "state", dict)
     else:
-        api.write("DELETE", path + "/{state_id}")
+        api.delete(path + "/{state_id}")
 
 
 if __name__ == "__main__":

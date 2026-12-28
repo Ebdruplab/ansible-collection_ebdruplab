@@ -24,7 +24,7 @@ options:
   resource:
     description: Kind of resource to look up.
     type: str
-    choices: [environment, inventory, key, repository, template, view]
+    choices: [environment, integration, inventory, key, repository, schedule, template, view]
     required: true
   name:
     description: Exact resource name or view title.
@@ -61,15 +61,14 @@ status:
 """
 
 from ..module_utils.semaphore_endpoint import Semaphore
-
-from ..module_utils.semaphore_resources import RESOURCES, find_unique
+from ..module_utils.semaphore_resources import LOOKUP_RESOURCES, find_unique
 
 
 def main():
     api = Semaphore(
         {
             "project_id": {"type": "int", "required": True},
-            "resource": {"type": "str", "required": True, "choices": list(RESOURCES)},
+            "resource": {"type": "str", "required": True, "choices": sorted(LOOKUP_RESOURCES)},
             "name": {"type": "str", "required": True},
         },
         sensitive=True,

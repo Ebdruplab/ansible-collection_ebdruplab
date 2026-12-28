@@ -3,19 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_project import membership_roles
-from ..module_utils.semaphore_api import semaphore_put, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r"""
 ---
 module: project_user_update
 short_description: Update a user's role in a Semaphore project
 version_added: "2.0.0"
 description:
+  - Compare manual role slugs regardless of order. Keep mapped roles separate from direct grants.
   - Sets the role for an existing user linked to a project. Role input is case-insensitive and accepts common separators.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description: Base URL of the Semaphore server including scheme, for example http://localhost.
     type: str
@@ -96,12 +96,13 @@ changed:
   returned: always
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_project import manage_membership
+
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
+    api = Semaphore(
+        dict(
             project_id=dict(type="int", required=True),
             user_id=dict(type="int", required=True),
             user=dict(
@@ -114,45 +115,9 @@ def main():
                     roles=dict(type="list", elements="str"),
                 ),
             ),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    user_id = module.params["user_id"]
-    payload = membership_roles(module)
-
-    url = f"{host}:{port}/api/project/{project_id}/users/{user_id}"
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-    headers.setdefault("Accept", "application/json")
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        resp_body, status, _ = semaphore_put(
-            url=url, body=body, headers=headers, validate_certs=module.params["validate_certs"]
-        )
-
-        if status != 204:
-            text = resp_body.decode() if isinstance(resp_body, (bytes, bytearray)) else str(resp_body)
-            module.fail_json(msg=f"PUT failed with status {status}: {text}", status=status)
-
-        module.exit_json(changed=True, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    manage_membership(api, create=False)
 
 
 if __name__ == "__main__":

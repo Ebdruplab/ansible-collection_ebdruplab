@@ -3,17 +3,19 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_delete, get_auth_headers, exit_check_mode
-
 DOCUMENTATION = r"""
 ---
 module: project_user_delete
 short_description: Remove a user from a Semaphore project
 version_added: "2.0.0"
 description:
+  - Skip absent members and users with only identity-provider grants.
   - Unlinks (removes) an existing user from a specific Semaphore project.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description: Base URL of the Semaphore server including scheme, for example C(http://localhost).
     type: str
@@ -77,48 +79,14 @@ changed:
   returned: always
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_project import MEMBERS, membership
+
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            user_id=dict(type="int", required=True),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
-    )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    user_id = module.params["user_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/project/{project_id}/users/{user_id}"
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-
-    try:
-        if module.check_mode:
-            exit_check_mode(module)
-
-        body, status, _ = semaphore_delete(url=url, headers=headers, validate_certs=validate_certs)
-
-        if status != 204:
-            text = body.decode() if isinstance(body, (bytes, bytearray)) else str(body)
-            module.fail_json(msg=f"DELETE failed with status {status}: {text}", status=status)
-
-        module.exit_json(changed=True, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    api = Semaphore(dict(project_id=dict(type="int", required=True), user_id=dict(type="int", required=True)))
+    roles = membership(api, api.params["user_id"])
+    api.delete(MEMBERS + "/{user_id}", present=bool(roles))
 
 
 if __name__ == "__main__":

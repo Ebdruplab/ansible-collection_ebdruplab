@@ -9,7 +9,7 @@ version_added: "5.0.0"
 author:
   - "Kristian Ebdrup (@kris9854)"
 description:
-  - "Requires workflows. Start submits a new run each time. Use C(resolve) for a pending approval."
+  - "Requires workflows. Start submits a new run each time. Stop skips finished runs. Use C(resolve) for a pending approval."
   - "Use C(no_log=true) on tasks handling sensitive data, including registered results."
   - "Required parameters by operation are listed below."
   - "For C(get), C(stop), C(artifacts), C(approvals) supply O(run_id)."
@@ -96,6 +96,7 @@ approvals:
 """
 
 from ..module_utils.semaphore_endpoint import Semaphore
+from ..module_utils.semaphore_reports import FINISHED_RUN, fetch_run
 
 
 def main():
@@ -133,7 +134,8 @@ def main():
     elif op == "start":
         api.write("POST", runs, body={"environment": p["environment"] or {}}, key="run")
     elif op == "stop":
-        api.write("POST", item + "/stop")
+        run, _, _ = fetch_run(api)
+        api.write("POST", item + "/stop", changed=run["status"] not in FINISHED_RUN)
     elif op == "artifacts":
         api.read(item + "/artifacts", "artifacts", (list, dict))
     elif op == "approvals":

@@ -3,19 +3,28 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r"""
 ---
 module: user_create
 short_description: Create a new user in Semaphore
 version_added: "1.0.0"
 description:
+  - An existing account keeps its password and settings. Use the update modules to change them.
   - Creates a user with specified attributes in the Semaphore system.
   - Requires admin permissions.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
+  state:
+    description:
+      - Reuse one exact match by username and check the email. Multiple matches fail.
+      - Set to C(create) for an unconditional POST.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
   host:
     description:
       - Hostname or IP of the Semaphore server (including protocol).
@@ -99,72 +108,52 @@ EXAMPLES = r"""
 
 RETURN = r"""
 user:
-  description: The created user object.
+  description: The existing or created user profile.
   type: dict
   returned: success
 """
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            name=dict(type='str', required=True),
-            username=dict(type='str', required=True),
-            email=dict(type='str', required=True),
-            password=dict(type='str', required=True, no_log=True),
-            alert=dict(type='bool', default=False),
-            admin=dict(type='bool', default=False),
-            external=dict(type='bool', default=False),
-            validate_certs=dict(type='bool', default=True),
+    api = Semaphore(
+        dict(
+            state=dict(type="str", choices=["present", "create"], default="present"),
+            name=dict(type="str", required=True),
+            username=dict(type="str", required=True),
+            email=dict(type="str", required=True),
+            password=dict(type="str", required=True, no_log=True),
+            alert=dict(type="bool", default=False),
+            admin=dict(type="bool", default=False),
+            external=dict(type="bool", default=False),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+        sensitive=True,
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/users"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    payload = {
-        "name": module.params["name"],
-        "username": module.params["username"],
-        "email": module.params["email"],
-        "password": module.params["password"],
-        "alert": module.params["alert"],
-        "admin": module.params["admin"],
-        "external": module.params["external"],
-    }
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_post(
-            url, body=body, headers=headers, validate_certs=validate_certs
-        )
-
-        if status != 201:
-            module.fail_json(msg=f"POST failed with status {status}: {response_body}")
-
-        user = json.loads(response_body)
-        module.exit_json(changed=True, user=user)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    p = api.params
+    user = None
+    if p["state"] == "present":
+        user = api.lookup("/users", {"username": p["username"]})
+        if user is not None and (
+            not isinstance(user.get("email"), str) or user["email"].casefold() != p["email"].casefold()
+        ):
+            api.module.fail_json(
+                msg="This username has a different email. Verify the account before updating it."
+            )
+    changed = user is None
+    status = 200
+    if changed:
+        if api.module.check_mode:
+            api.module.exit_json(changed=True, check_mode=True, skipped_execution=True)
+        fields = ("name", "username", "email", "password", "alert", "admin", "external")
+        user, status, _ = api.call("POST", "/users", body={k: p[k] for k in fields})
+        if not isinstance(user, dict) or type(user.get("id")) is not int:
+            api.module.fail_json(
+                msg="Unexpected user creation response. Check the account before retrying.", status=status
+            )
+    public = ("id", "created", "name", "username", "email", "alert", "admin", "external", "pro")
+    api.module.exit_json(changed=changed, status=status, user={k: user[k] for k in public if k in user})
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

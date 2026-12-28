@@ -3,19 +3,20 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_put, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r'''
 ---
 module: project_key_update
 short_description: Update an access key in Semaphore
 version_added: "2.0.2"
 description:
+  - Set C(override_secret=false) to manage only the name. Secret rotation always writes because the current secret is unreadable.
   - Updates an existing access key in Semaphore via C(PUT /api/project/{project_id}/keys/{key_id}).
   - Supports SSH and login/password key types and can override stored secrets.
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
       - Hostname or IP of the Semaphore server (including protocol).
@@ -50,7 +51,7 @@ options:
     required: true
   ssh:
     description:
-      - SSH key details, required when I(type=ssh).
+      - SSH key details, required for C(type=ssh) with C(override_secret=true).
     type: dict
     required: false
     no_log: true
@@ -74,7 +75,7 @@ options:
         no_log: true
   login_password:
     description:
-      - Login/password details, required when I(type=login_password).
+      - Login/password details, required for C(type=login_password) with C(override_secret=true).
     type: dict
     required: false
     no_log: true
@@ -166,11 +167,12 @@ key_id:
   returned: success
 '''
 
+from ..module_utils.semaphore_endpoint import Semaphore
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
+    api = Semaphore(
+        dict(
             project_id=dict(type='int', required=True),
             key_id=dict(type='int', required=True),
             name=dict(type='str', required=True),
@@ -195,63 +197,29 @@ def main():
                 ),
             ),
             override_secret=dict(type='bool', default=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+        sensitive=True,
     )
+    p = api.params
+    path = "/project/{project_id}/keys/{key_id}"
+    payload = {k: p[k] for k in ("project_id", "name", "type", "override_secret")}
+    payload["id"] = p["key_id"]
+    ids = dict(project_id=p["project_id"], key_id=p["key_id"])
+    if p["override_secret"]:
+        if not p[p["type"]]:
+            api.module.fail_json(msg="Supply the credential when overriding the secret.")
+        payload[p["type"]] = p[p["type"]]
+    else:
+        current, status, _ = api.fetch(path, dict)
+        if current.get("type") != p["type"]:
+            api.module.fail_json(msg="Changing the key type requires a replacement secret.")
+        if current.get("name") == p["name"]:
+            api.module.exit_json(changed=False, status=status, **ids)
+    if api.module.check_mode:
+        api.module.exit_json(changed=True, check_mode=True, skipped_execution=True, **ids)
+    _, status, _ = api.call("PUT", path, body=payload)
+    api.module.exit_json(changed=True, status=status, **ids)
 
-    p = module.params
-    host = p["host"].rstrip("/")
-    port = p["port"]
-    project_id = p["project_id"]
-    key_id = p["key_id"]
-    key_type = p["type"]
-    validate_certs = p["validate_certs"]
 
-    if key_type == "ssh" and not p.get("ssh"):
-        module.fail_json(msg="ssh data is required when type is 'ssh'")
-    if key_type == "login_password" and not p.get("login_password"):
-        module.fail_json(msg="login_password data is required when type is 'login_password'")
-
-    url = f"{host}:{port}/api/project/{project_id}/keys/{key_id}"
-
-    headers = get_auth_headers(
-        session_cookie=p.get("session_cookie"),
-        api_token=p.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-
-    payload = {
-        "id": key_id,
-        "name": p["name"],
-        "type": key_type,
-        "project_id": project_id,
-        "override_secret": p["override_secret"],
-    }
-    if key_type == "ssh":
-        payload["ssh"] = p["ssh"]
-    elif key_type == "login_password":
-        payload["login_password"] = p["login_password"]
-
-    if module.check_mode:
-        exit_check_mode(module, planned=payload)
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        _, status, _ = semaphore_put(
-            url=url,
-            body=body,
-            headers=headers,
-            validate_certs=validate_certs,
-        )
-        if status not in (200, 204):
-            module.fail_json(msg=f"Failed to update key: HTTP {status}", status=status)
-        module.exit_json(changed=True, status=status, project_id=project_id, key_id=key_id)
-    except Exception as e:
-        module.fail_json(msg=str(e))
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -54,6 +54,8 @@ def request(
     sensitive=False,
     headers=None,
     allow_unauthorized=False,
+    allow_not_found=False,
+    allow_redirect=False,
 ):
     """Keep credentials on the configured origin. Never echo the body on failure."""
     params = module.params
@@ -94,6 +96,10 @@ def request(
     except HTTPError as exc:
         # Some server errors reflect the submitted credentials or the entire payload.
         msg = f"Semaphore {method} {path} failed with HTTP {exc.code}"
+        # Only explicitly opted-in callers can interpret these statuses.
+        if (allow_not_found and exc.code == 404) or (allow_redirect and exc.code in (302, 303, 307)):
+            exc.close()
+            return None, exc.code, exc.headers
         challenge = allow_unauthorized and exc.code == 401
         detail = None
         with exc:
@@ -124,7 +130,9 @@ class Semaphore:
             "validate_certs": {"type": "bool", "default": True},
         }
         if authenticated:
-            spec.update(api_token={"type": "str", "no_log": True}, session_cookie={"type": "str", "no_log": True})
+            spec.update(
+                api_token={"type": "str", "no_log": True}, session_cookie={"type": "str", "no_log": True}
+            )
             kwargs["required_one_of"] = [["api_token", "session_cookie"]]
         self.module = AnsibleModule(argument_spec=dict(spec, **options), supports_check_mode=True, **kwargs)
         self.params = self.module.params
@@ -147,6 +155,75 @@ class Semaphore:
         if not isinstance(data, expected):
             self.module.fail_json(msg=f"Unexpected response type from {path}.", status=status)
         return data, status, headers
+
+    def records(self, path):
+        """A missing or truncated response must never look like an empty collection."""
+        raw, status, headers = self.call("GET", path, text=True)
+        if status != 200 or headers.get("X-Has-Next", "false").lower() != "false":
+            self.module.fail_json(msg="Expected a complete resource list.", status=status)
+        try:
+            rows = json.loads(raw)
+        except (TypeError, ValueError):
+            self.module.fail_json(msg="Invalid resource list from Semaphore.", status=status)
+        if rows is None:  # Go nil slice
+            return []
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            self.module.fail_json(msg="Unexpected resource list from Semaphore.", status=status)
+        return rows
+
+    def lookup(self, path, match, *, parents=(), identifier="id"):
+        """Find a single, scoped resource. An ambiguous or invalid list is an error."""
+        if not match or any(
+            value is None or (isinstance(value, str) and not value.strip()) for value in match.values()
+        ):
+            self.module.fail_json(msg="Provide a non-empty resource identifier for the lookup.")
+        found = None
+        for row in self.records(path):
+            if any(type(row.get(k)) is not type(v) for k, v in match.items()) or any(
+                row.get(k, self.params[k]) != self.params[k] for k in parents
+            ):
+                self.module.fail_json(msg="Unexpected resource identity or parent in list response.")
+            if not all(row[k] == v for k, v in match.items()):
+                continue
+            if found is not None:
+                self.module.fail_json(
+                    msg="Several resources match. Resolve duplicates or use an ID-based module."
+                )
+            value = row.get(identifier)
+            if identifier == "id" and not isinstance(match.get("id"), str):
+                if type(value) is not int or value <= 0:
+                    self.module.fail_json(msg="The matching resource has no valid ID.")
+            elif value is None or (isinstance(value, str) and not value.strip()):
+                self.module.fail_json(msg="The matching resource has no valid identifier.")
+            found = row
+        return found
+
+    def delete(self, path, *, present=None, message=None, detail=False):
+        """Check existence before deleting. Also tolerate a concurrent removal."""
+        status = 200
+        if present is not None:
+            try:
+                endpoint_path(path, self.params)
+            except ValueError as exc:
+                self.module.fail_json(msg=str(exc))
+        if present is None:
+            current, status, _ = self.call("GET", path, allow_not_found=True)
+            present = status != 404
+            if present and (status != 200 or not isinstance(current, dict) or not current):
+                self.module.fail_json(msg="Expected a resource object before deletion.", status=status)
+        if self.module.check_mode:
+            self.module.exit_json(
+                changed=present, deleted=False, status=status, check_mode=True, skipped_execution=True
+            )
+        result = {}
+        if present:
+            data, status, _ = self.call("DELETE", path, allow_not_found=True)
+            present = status != 404
+            if detail:
+                result["detail"] = data
+        if message:
+            result["msg"] = message if present else "Resource already absent."
+        self.module.exit_json(changed=present, deleted=present, status=status, **result)
 
     def read(self, path, key, expected, **kwargs):
         data, status, _ = self.fetch(path, expected, **kwargs)
@@ -174,7 +251,28 @@ class Semaphore:
         value = self.params[field]
         self.write(method, path, body={field: value}, changed=item.get(field, default) != value)
 
-    def resource(self, path, identifier, key, plural, *, fields=(), parent_ids=()):
+    def reuse_resource(self, path, identifier, key, incoming, fields, parents, match_fields):
+        """Keep initial registration credentials out of repeat results."""
+        match = {k: incoming.get(k) for k in match_fields}
+        if key == "role" and incoming.get("slug"):
+            match = {"slug": incoming["slug"]}
+        if key == "host_config" and incoming.get("type"):
+            match["type"] = incoming["type"]
+        existing = self.lookup(
+            path, match, parents=parents, identifier="slug" if identifier == "role_slug" else "id"
+        )
+        if existing is None:
+            return
+        if key == "permission" and existing.get("permissions") != incoming["permissions"]:
+            self.module.fail_json(msg="Grant exists with a different mask. Use operation=update.")
+        safe = {
+            k: existing[k]
+            for k in ("id", *parents, *fields)
+            if k in existing and k not in ("secret", "params", "webhook")
+        }
+        self.module.exit_json(changed=False, status=200, **{key: safe})
+
+    def resource(self, path, identifier, key, plural, *, fields=(), parent_ids=(), match_fields=("name",)):
         """List or manage a resource with a collection URL and an item URL."""
         operation = self.params["operation"]
         item = path + "/{" + identifier + "}"
@@ -183,7 +281,7 @@ class Semaphore:
         elif operation == "get":
             self.read(item, key, dict)
         elif operation == "delete":
-            self.write("DELETE", item)
+            self.delete(item)
         elif operation in ("create", "update"):
             incoming = dict(self.params[key])
             if not incoming:
@@ -198,14 +296,28 @@ class Semaphore:
             if operation == "create":
                 if "id" in incoming:
                     self.module.fail_json(msg="Omit id when creating a resource.")
+                if self.params["state"] == "present":
+                    self.reuse_resource(path, identifier, key, incoming, fields, parent_ids, match_fields)
                 self.write("POST", path, key=key, body=dict(incoming, **identity))
             else:
-                current, _, _ = self.fetch(item, dict)
-                # Keep only writable fields from GET. Never replay a server token.
-                payload = {name: current[name] for name in fields if name in current}
+                current, status, _ = self.fetch(item, dict)
+                if status != 200 or any(current.get(k, v) != v for k, v in identity.items()):
+                    self.module.fail_json(msg="Mismatched or incomplete resource response.", status=status)
+                # Never replay a server token or a masked storage credential.
+                payload = {name: current[name] for name in fields if name in current and name != "secret"}
+                if key == "runner" and isinstance(incoming.get("tags"), list):
+                    tags = incoming["tags"]
+                    existing_tags = current.get("tags") or []
+                    if not all(isinstance(tag, str) for tag in tags):
+                        self.module.fail_json(msg="Runner tags must be strings.")
+                    if isinstance(existing_tags, list) and all(isinstance(tag, str) for tag in existing_tags):
+                        if set(existing_tags) == set(tags):
+                            incoming.pop("tags")
                 payload.update(incoming)
                 payload.update(identity)
                 changed = any(current.get(name) != value for name, value in incoming.items())
-                self.write("PUT", item, key=key, body=payload, changed=changed)
+                self.write(
+                    self.params.get("update_method", "PUT"), item, key=key, body=payload, changed=changed
+                )
         else:
             self.module.fail_json(msg="Unsupported resource operation.")

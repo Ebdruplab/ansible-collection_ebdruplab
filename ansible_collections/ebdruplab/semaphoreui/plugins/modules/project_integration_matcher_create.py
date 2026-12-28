@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
-
 DOCUMENTATION = r"""
 ---
 module: project_integration_matcher_create
@@ -17,6 +13,18 @@ description:
   - A matcher inspects an incoming request or payload and determines whether to trigger the linked template.
 
 options:
+  timeout:
+    description: HTTP request timeout in seconds.
+    type: int
+    default: 30
+  state:
+    description:
+      - Reuse one exact match by name within this integration. Multiple matches fail.
+      - Set to C(create) for an unconditional POST.
+    type: str
+    choices: [present, create]
+    default: present
+    version_added: "5.1.0"
   host:
     description:
       - Base URL of the Semaphore server including scheme (e.g. C(http://localhost)).
@@ -120,95 +128,20 @@ status:
   returned: success outside check mode
 """
 
+from ..module_utils.semaphore_integration import manage_rule
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            integration_id=dict(type="int", required=True),
-            matcher=dict(
-                type="dict",
-                required=True,
-                options=dict(
-                    name=dict(type="str", required=True),
-                    match_type=dict(type="str", required=True),
-                    method=dict(type="str", required=True),
-                    body_data_type=dict(type="str", required=False),
-                    key=dict(type="str", required=False),
-                    value=dict(type="str", required=False),
-                ),
-            ),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+    fields = dict(
+        name=dict(type="str", required=True),
+        match_type=dict(type="str", required=True),
+        method=dict(type="str", required=True),
+        body_data_type=dict(type="str", required=False),
+        key=dict(type="str", required=False),
+        value=dict(type="str", required=False),
     )
+    manage_rule("matcher", fields, create=True)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    integration_id = module.params["integration_id"]
-    validate_certs = module.params["validate_certs"]
-
-    m = dict(module.params["matcher"] or {})
-
-    # Build payload (include path-scoped integration_id to satisfy APIs that expect it in body)
-    payload = {
-        "integration_id": integration_id,
-        "name": m.get("name"),
-        "match_type": m.get("match_type"),
-        "method": m.get("method"),
-    }
-    if m.get("body_data_type"):
-        payload["body_data_type"] = m["body_data_type"]
-    if m.get("key") is not None:
-        payload["key"] = m["key"]
-    if m.get("value") is not None:
-        payload["value"] = m["value"]
-
-    # Basic sanity
-    missing = [k for k in ("name", "match_type", "method") if not payload.get(k)]
-    if missing:
-        module.fail_json(msg=f"matcher is missing required fields: {', '.join(missing)}")
-
-    # Default body_data_type when matching body and not provided
-    if payload.get("match_type") == "body" and "body_data_type" not in payload:
-        payload["body_data_type"] = "json"
-
-    url = f"{host}:{port}/api/project/{project_id}/integrations/{integration_id}/matchers"
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-    headers.setdefault("Accept", "application/json")
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_post(
-            url=url, body=body, headers=headers, validate_certs=validate_certs
-        )
-
-        if status not in (200, 201):
-            text = response_body.decode() if isinstance(response_body, (bytes, bytearray)) else str(response_body)
-            module.fail_json(msg=f"POST failed with status {status}: {text}", status=status)
-
-        text = response_body.decode() if isinstance(response_body, (bytes, bytearray)) else response_body
-        try:
-            obj = json.loads(text) if isinstance(text, str) else text
-        except Exception:
-            obj = {"raw": text}
-
-        module.exit_json(changed=True, matcher=obj, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
 
 if __name__ == "__main__":
     main()
