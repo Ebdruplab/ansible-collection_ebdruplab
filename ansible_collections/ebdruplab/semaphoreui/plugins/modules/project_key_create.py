@@ -3,9 +3,7 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_post, get_auth_headers, exit_check_mode
-import json
+from ..module_utils.semaphore_resources import create_api, create_if_missing
 
 DOCUMENTATION = r'''
 ---
@@ -15,9 +13,21 @@ version_added: "1.0.0"
 description:
   - Creates a new access key in Semaphore, supporting SSH or login/password types.
 options:
+  state:
+    description:
+      - C(present) creates only when there is no exact name match in this project.
+      - Returns one existing match unchanged. Multiple matches fail.
+      - C(create) always requests a new key, even if the name already exists.
+    type: str
+    choices: [present, create]
+    default: present
+  timeout:
+    description: Socket timeout in seconds.
+    type: int
+    default: 30
   host:
     description:
-      - Hostname or IP of the Semaphore server (excluding protocol).
+      - Semaphore server URL including the scheme and excluding the port.
     type: str
     required: true
   port:
@@ -85,7 +95,7 @@ options:
         no_log: true
   override_secret:
     description:
-      - Whether to override the secret if one already exists.
+      - Set the override flag on creation. Existing keys are never rotated by this module.
     type: bool
     default: true
   session_cookie:
@@ -116,6 +126,7 @@ EXAMPLES = r'''
     port: 3000
     session_cookie: "{{ login_result.session_cookie }}"
     project_id: 1
+    state: present
     name: "SSH Key"
     type: "ssh"
     ssh:
@@ -132,106 +143,50 @@ EXAMPLES = r'''
     type: "login_password"
     login_password:
       login: "admin"
-      password: "supersecret"
+      password: "{{ semaphore_key_password }}"
 '''
 
 RETURN = r'''
 key:
   description:
-    - The created access key object returned by the Semaphore API.
+    - Metadata of the created or existing key. Credentials are excluded.
   type: dict
   returned: success
 '''
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            project_id=dict(type='int', required=True),
-            name=dict(type='str', required=True),
-            type=dict(type='str', required=True, choices=["ssh", "login_password"]),
-            ssh=dict(
-                type='dict',
-                required=False,
-                no_log=True,
-                options=dict(
-                    login=dict(type='str', required=True),
-                    passphrase=dict(type='str', required=False, no_log=True),
-                    private_key=dict(type='str', required=True, no_log=True),
-                )
-            ),
-            login_password=dict(
-                type='dict',
-                required=False,
-                no_log=True,
-                options=dict(
-                    login=dict(type='str', required=True),
-                    password=dict(type='str', required=True, no_log=True),
-                )
-            ),
-            override_secret=dict(type='bool', default=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
+    api = create_api(
+        name=dict(type='str', required=True),
+        type=dict(type='str', required=True, choices=["ssh", "login_password"]),
+        ssh=dict(
+            type='dict',
+            required=False,
+            no_log=True,
+            options=dict(
+                login=dict(type='str', required=True),
+                passphrase=dict(type='str', required=False, no_log=True),
+                private_key=dict(type='str', required=True, no_log=True),
+            )
         ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+        login_password=dict(
+            type='dict',
+            required=False,
+            no_log=True,
+            options=dict(
+                login=dict(type='str', required=True),
+                password=dict(type='str', required=True, no_log=True),
+            )
+        ),
+        override_secret=dict(type='bool', default=True),
     )
-
-    params = module.params
-    host = params["host"].rstrip("/")
-    port = params["port"]
-    project_id = params["project_id"]
-    key_type = params["type"]
-
-    headers = get_auth_headers(
-        session_cookie=params.get("session_cookie"),
-        api_token=params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    url = f"{host}:{port}/api/project/{project_id}/keys"
-
-    payload = {
-        "name": params["name"],
-        "type": key_type,
-        "project_id": project_id,
-        "override_secret": params["override_secret"]
-    }
-
-    if key_type == "ssh":
-        if not params.get("ssh"):
-            module.fail_json(msg="Missing required ssh data when type is 'ssh'")
-        payload["ssh"] = params["ssh"]
-    elif key_type == "login_password":
-        if not params.get("login_password"):
-            module.fail_json(msg="Missing required login_password data when type is 'login_password'")
-        payload["login_password"] = params["login_password"]
-
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        if module.check_mode:
-            exit_check_mode(module)
-
-        response_body, status, _ = semaphore_post(
-            url=url,
-            body=body,
-            headers=headers,
-            validate_certs=params["validate_certs"]
-        )
-
-        if status not in (200, 201):
-            error_msg = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
-            module.fail_json(msg=f"Failed to create key: HTTP {status} - {error_msg}", status=status)
-
-        key = json.loads(response_body) if response_body else {}
-        module.exit_json(changed=True, key=key)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    p = api.params
+    key_type = p["type"]
+    if not p.get(key_type):
+        api.module.fail_json(msg=f"Provide {key_type} credentials for this key type.")
+    payload = {key: p[key] for key in ("name", "type", "project_id", "override_secret", key_type)}
+    key, status = create_if_missing(api, "key", payload)
+    api.module.exit_json(changed=True, status=status, key=key)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

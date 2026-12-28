@@ -1,6 +1,19 @@
 Changelog
 =========
 
+Version 5.0.2
+-------------
+
+- Prevent repeated inventory, repository, template, access key and view
+  creation. The new default, ``state=present``, reuses one exact project-scoped
+  name or title and rejects ambiguous matches. Set ``state=create`` to keep
+  the previous unconditional creation behavior. Inventories need a name in
+  present mode.
+- Check mode looks up existing resources without writing. Key results contain
+  metadata only. Use explicit update modules to change existing resources.
+- Reject invalid and incomplete lookup responses before creating a resource.
+  Added regression tests and live repeat-run checks for all five modules.
+
 Version 5.0.1
 -------------
 

@@ -1,0 +1,81 @@
+---
+# The surrounding disposable demo project is removed in the play's always block.
+- name: "Create a key for the fixture"
+  ebdruplab.semaphoreui.project_key_create: &key
+    project_id: "{{ project_id }}"
+    name: Test login
+    type: login_password
+    login_password:
+      login: test
+      password: "{{ lookup('ansible.builtin.password', '/dev/null', length=20) }}"
+  register: key_first
+  no_log: true
+
+- name: "Repeat key creation with a different secret"
+  ebdruplab.semaphoreui.project_key_create: *key
+  register: key_again
+  no_log: true
+
+- name: "Create a static inventory"
+  ebdruplab.semaphoreui.project_inventory_create: &inventory
+    project_id: "{{ project_id }}"
+    inventory:
+      name: Test inventory
+      type: static
+      ssh_key_id: "{{ key_first.key.id }}"
+      inventory: localhost
+  register: inventory_first
+
+- name: "Repeat inventory creation"
+  ebdruplab.semaphoreui.project_inventory_create: *inventory
+  register: inventory_again
+
+- name: "Create a repository"
+  ebdruplab.semaphoreui.project_repository_create: &repository
+    project_id: "{{ project_id }}"
+    repository:
+      name: Test repo
+      git_url: https://example.org/example.git
+      git_branch: main
+      ssh_key_id: "{{ key_first.key.id }}"
+  register: repo_first
+
+- name: "Repeat repository creation"
+  ebdruplab.semaphoreui.project_repository_create: *repository
+  register: repo_again
+
+- name: "Create a template referencing the fixtures"
+  ebdruplab.semaphoreui.project_template_create: &template
+    project_id: "{{ project_id }}"
+    template:
+      name: Test template
+      playbook: test.yml
+      inventory_id: "{{ inventory_first.inventory.id }}"
+      repository_id: "{{ repo_first.repository.id }}"
+      environment_id: "{{ before.template.environment_id | default(omit, true) }}"
+      prompt_limit: true
+  register: template_first
+
+- name: "Repeat template creation"
+  ebdruplab.semaphoreui.project_template_create: *template
+  register: template_again
+
+- name: "Repeat view creation in check mode"
+  ebdruplab.semaphoreui.project_view_create:
+    project_id: "{{ project_id }}"
+    title: Test lookup
+  register: view_again
+  check_mode: true
+
+- name: "Verify all five lookups returned the original IDs without writing"
+  ansible.builtin.assert:
+    that:
+      - key_first is changed and key_again is not changed
+      - key_again.key.id == key_first.key.id
+      - inventory_first is changed and inventory_again is not changed
+      - inventory_again.inventory.id == inventory_first.inventory.id
+      - repo_first is changed and repo_again is not changed
+      - repo_again.repository.id == repo_first.repository.id
+      - template_first is changed and template_again is not changed
+      - template_again.template.id == template_first.template.id
+      - view_again is not changed and view_again.view.id == test_view.view.id

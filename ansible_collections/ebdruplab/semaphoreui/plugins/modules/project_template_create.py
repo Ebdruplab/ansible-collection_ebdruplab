@@ -1,15 +1,10 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import (
-    semaphore_post,
-    semaphore_request,
-    get_auth_headers,
-    exit_check_mode,
-)
-import json
 import copy
+import json
+
+from ..module_utils.semaphore_resources import create_api, create_if_missing, resource_path
 
 DOCUMENTATION = r'''
 ---
@@ -25,6 +20,18 @@ description:
     that ignore them during create or partially persist task_params.
 
 options:
+  state:
+    description:
+      - C(present) creates only when there is no exact name match in this project.
+      - Returns one existing match unchanged. Multiple matches fail.
+      - C(create) always requests a new template, even if the name already exists.
+    type: str
+    choices: [present, create]
+    default: present
+  timeout:
+    description: Socket timeout in seconds.
+    type: int
+    default: 30
   host:
     type: str
     required: true
@@ -225,6 +232,7 @@ EXAMPLES = r'''
     port: 3000
     api_token: "{{ semaphore_token }}"
     project_id: 1
+    state: present
     template:
       name: "ff"
       playbook: "f"
@@ -259,26 +267,26 @@ EXAMPLES = r'''
 
 RETURN = r'''
 template:
-  description: Template object as last applied (merged PUT payload).
+  description: The existing template or the newly applied template.
   type: dict
   returned: success
 
 status:
   description: HTTP status code from the final API operation.
   type: int
-  returned: always
+  returned: when the operation is performed
 
 attempts:
   description:
     - List of API operations performed (create, optional get-after-create, update-merge).
   type: list
-  returned: always
+  returned: when the operation is performed
 
 request:
   description:
     - Payload used for the initial create request (after normalization/pruning).
   type: dict
-  returned: always
+  returned: when the operation is performed
 '''
 
 PROMPT_MAP_TASK_PARAMS = {
@@ -314,14 +322,6 @@ ALLOWED_TASK_PARAMS_KEYS = {
     "skip_tags",
     "limit",
 }
-
-
-def as_text(x):
-    if x is None:
-        return ""
-    if isinstance(x, (bytes, bytearray)):
-        return x.decode("utf-8", errors="replace")
-    return str(x)
 
 
 def normalize_bool(val):
@@ -392,35 +392,6 @@ def normalize_task_params(tp):
     return out
 
 
-def http_post(url, payload, headers, validate):
-    return semaphore_post(
-        url=url,
-        body=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        validate_certs=validate,
-    )
-
-
-def http_get(url, headers, validate):
-    return semaphore_request(
-        "GET",
-        url,
-        body=None,
-        headers=headers,
-        validate_certs=validate,
-    )
-
-
-def http_put(url, payload, headers, validate):
-    return semaphore_request(
-        "PUT",
-        url,
-        body=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        validate_certs=validate,
-    )
-
-
 def apply_prompt_mappings(tpl):
     tp = tpl.get("task_params")
     tp = tp if isinstance(tp, dict) else {}
@@ -456,32 +427,10 @@ def merge_for_put(server_obj, desired_payload):
 
 
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            template=dict(type="dict", required=True),
-            session_cookie=dict(type="str", no_log=True),
-            api_token=dict(type="str", no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
-    )
-
-    p = module.params
-    host = p["host"].rstrip("/")
-    port = p["port"]
+    api = create_api(template=dict(type="dict", required=True))
+    module = api.module
+    p = api.params
     project_id = p["project_id"]
-
-    headers = get_auth_headers(
-        session_cookie=p.get("session_cookie"),
-        api_token=p.get("api_token"),
-    )
-    headers["Content-Type"] = "application/json"
-    headers["Accept"] = "application/json"
-
     tpl = copy.deepcopy(p["template"])
     tpl["project_id"] = project_id
     tpl["app"] = tpl.get("app", "ansible")
@@ -502,58 +451,19 @@ def main():
 
     create_payload = prune(tpl, ALLOWED_CREATE_FIELDS)
 
-    base_url = f"{host}:{port}/api/project/{project_id}/templates"
-    attempts = []
-
-    if module.check_mode:
-        exit_check_mode(module, planned=create_payload)
-
-    resp, status, _ = http_post(base_url, create_payload, headers, p["validate_certs"])
-    attempts.append({"op": "create", "status": status, "request": create_payload})
-
-    if status not in (200, 201):
-        module.fail_json(
-            msg="Template creation failed",
-            status=status,
-            response=as_text(resp),
-            attempts=attempts,
-        )
-
-    created = json.loads(as_text(resp))
+    created, status = create_if_missing(api, "template", create_payload)
+    attempts = [{"op": "create", "status": status, "request": create_payload}]
     tpl_id = created.get("id")
-    if not tpl_id:
-        module.exit_json(changed=True, status=status, template=created, attempts=attempts, request=create_payload)
-
-    get_url = f"{base_url}/{tpl_id}"
-    resp_g, status_g, _ = http_get(get_url, headers, p["validate_certs"])
-    attempts.append({"op": "get-after-create", "status": status_g})
-
-    server_obj = created
-    if status_g in (200, 201):
-        try:
-            server_obj = json.loads(as_text(resp_g))
-        except Exception:
-            server_obj = created
-
+    if type(tpl_id) is not int or tpl_id <= 0:
+        module.fail_json(msg="Template created without a valid ID. Check the project before retrying.", changed=True)
+    path = resource_path("template") + f"/{tpl_id}"
+    server_obj, read_status, _ = api.fetch(path, dict)
+    attempts.append({"op": "get-after-create", "status": read_status})
     merged = merge_for_put(server_obj, create_payload)
-
-    resp_u, status_u, _ = http_put(get_url, merged, headers, p["validate_certs"])
-    attempts.append({"op": "update-merge", "status": status_u})
-
-    if status_u not in (200, 204):
-        module.fail_json(
-            msg="Template created but merge update failed",
-            status=status_u,
-            response=as_text(resp_u),
-            attempts=attempts,
-        )
-
+    _, update_status, _ = api.call("PUT", path, body=merged)
+    attempts.append({"op": "update-merge", "status": update_status})
     module.exit_json(
-        changed=True,
-        status=status_u,
-        template=merged,
-        attempts=attempts,
-        request=create_payload,
+        changed=True, status=update_status, template=merged, attempts=attempts, request=create_payload
     )
 
 

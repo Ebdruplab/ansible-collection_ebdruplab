@@ -1,6 +1,6 @@
 # Semaphore UI API coverage
 
-The 5.0.1 collection has **158 modules** covering **253 of 269 HTTP operations**
+The 5.0.2 collection has **158 modules** covering **253 of 269 HTTP operations**
 under `/api` in Semaphore UI v2.20.26. The [module list](../README.md#included-modules)
 groups them by area.
 
@@ -56,8 +56,9 @@ groups them by area.
 - [Project deployment](../roles/project_deploy/tasks/project.yml) selects
   an existing ID on forced update without applying project metadata. Forced
   creation still uses the default `state=present`.
-- Only `project_create` and `project_environment_create` offer name-based
-  `state=present`. Other create operations may duplicate resources.
+- Project and environment creation can update an existing match. Inventory,
+  repository, template, key and view creation now reuse one matching record.
+  Other create operations can still duplicate resources.
   See [issue #25](https://github.com/Ebdruplab/ansible-collection_ebdruplab/issues/25).
 
 ## How to read the inventory
