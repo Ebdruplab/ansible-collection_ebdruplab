@@ -86,7 +86,7 @@ status:
 '''
 
 from ..module_utils.semaphore_endpoint import Semaphore
-from ..module_utils.semaphore_tasks import FINISHED, PENDING, TASKS
+from ..module_utils.semaphore_tasks import FINISHED, TASK_STATES, TASKS
 
 
 def main():
@@ -103,7 +103,7 @@ def main():
     state = task.get("status")
     if (
         task.get("id") != api.params["task_id"]
-        or state not in FINISHED + PENDING
+        or state not in TASK_STATES
         or task.get("project_id", api.params["project_id"]) != api.params["project_id"]
     ):
         api.module.fail_json(msg="Unexpected task or status in the cancellation response.")

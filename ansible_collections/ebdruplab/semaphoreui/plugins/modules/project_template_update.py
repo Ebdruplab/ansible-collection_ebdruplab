@@ -10,7 +10,6 @@ from ..module_utils.semaphore_api import (
     sanitize_check_mode_value,
 )
 import json
-import copy
 
 DOCUMENTATION = r"""
 ---
@@ -23,7 +22,8 @@ description:
   - "Coerces numeric identifiers to integers, normalizes C(arguments) to a JSON string, joins list-style tags with newlines, and prunes null fields."
   - "Supports C(task_params) (including list C(tags), C(skip_tags), C(limit)), and validates/normalizes C(survey_vars)."
   - "Accepts common aliases (camelCase & legacy names) and maps them to canonical API fields, e.g. C(allow_parallel_tasks) -> C(allow_parallel)."
-  - "For job templates (i.e. when C(type) is omitted, C(None), C(\"\"), or C(\"job\")), some Semaphore versions may reject C(task_params), C(arguments), or surveys; this module always drops C(task_params) for job templates and can optionally drop C(arguments) and C(survey_vars) via C(allow_job_arguments) and C(allow_job_surveys)."
+  - For job templates, the module retries HTTP 400 responses by omitting C(task_params), C(survey_vars), then C(arguments) when present.
+  - Set C(allow_job_arguments) or C(allow_job_surveys) to C(false) to omit those fields from the first request.
   - "On update, C(vaults) entries can include C(id), C(name), C(type), C(vault_key_id), and C(script). If the list is empty or undefined, the field is omitted to avoid API errors."
 
 options:
@@ -409,7 +409,7 @@ EXAMPLES = r"""
       type: ""
       allowParallelTasks: true          # alias of allow_parallel
       gitBranch: "main"                 # alias of git_branch
-      taskParams:                       # alias of task_params (ignored for job type)
+      taskParams:                       # alias of task_params
         allowDebug: true
         tagsList: ["audit"]
       surveyVars:                       # alias of survey_vars (may be dropped for job type if allow_job_surveys is false)
@@ -547,27 +547,15 @@ def _normalize_tag_block(v):
     Accept list or string and normalize to newline-delimited string as expected by the API.
     Strings with commas are split, whitespace is trimmed, and empty entries removed.
     """
-    if v is None:
-        return None
-    if isinstance(v, (list, tuple)):
-        items = [str(x).strip() for x in v if str(x).strip()]
-    else:
-        text = str(v).replace(",", "\n")
-        items = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    return "\n".join(items) if items else None
+    return "\n".join(_split_to_list(v)) or None
 
 
 def _split_to_list(v):
-    """
-    Accept list or string and normalize to list[str].
-    For strings, split on commas and newlines, trim whitespace, drop empties.
-    """
+    """Split string input on commas and newlines, or trim a list of whole values."""
     if v is None:
         return []
-    if isinstance(v, (list, tuple)):
-        return [str(x).strip() for x in v if str(x).strip()]
-    text = str(v).replace(",", "\n")
-    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+    items = v if isinstance(v, (list, tuple)) else str(v).replace(",", "\n").splitlines()
+    return [item for item in (str(value).strip() for value in items) if item]
 
 
 def _normalize_task_params(tp):
@@ -615,9 +603,6 @@ def _validate_and_normalize_surveys(svars, module):
         if not isinstance(sv, dict):
             module.fail_json(msg=f"survey_vars[{idx}] must be a dict")
 
-        if "default_value" not in sv and "default" in sv:
-            sv["default_value"] = sv.get("default")
-
         name = sv.get("name")
         title = sv.get("title")
         stype = sv.get("type")
@@ -632,7 +617,7 @@ def _validate_and_normalize_surveys(svars, module):
 
         required = bool(_to_bool(sv.get("required", False)))
         desc = sv.get("description", "")
-        default_value = sv.get("default_value", None)
+        default_value = sv.get("default_value", sv.get("default"))
 
         values = None
         if stype_l == "int":
@@ -684,9 +669,6 @@ def _validate_and_normalize_vaults(vaults, module):
         if not isinstance(v, dict):
             module.fail_json(msg=f"template.vaults[{i}] must be a dict.")
 
-        if "vault_key_id" not in v and "vaultKeyId" in v:
-            v["vault_key_id"] = v.pop("vaultKeyId")
-
         vtype = v.get("type")
         if not isinstance(vtype, str) or vtype not in VAULT_TYPES:
             module.fail_json(msg=f"template.vaults[{i}].type must be one of {sorted(VAULT_TYPES)}")
@@ -700,7 +682,7 @@ def _validate_and_normalize_vaults(vaults, module):
         if "name" in v and v["name"] is not None:
             item["name"] = str(v["name"])
 
-        vkid = _int_or_none(v.get("vault_key_id"))
+        vkid = _int_or_none(v.get("vault_key_id", v.get("vaultKeyId")))
         if vkid is not None:
             item["vault_key_id"] = vkid
 
@@ -749,23 +731,9 @@ def _apply_aliases(tpl):
             if canon not in tpl and a in tpl:
                 tpl[canon] = tpl.pop(a)
 
-    if isinstance(tpl.get("survey_vars"), list):
-        for sv in tpl["survey_vars"]:
-            if isinstance(sv, dict) and "default_value" not in sv and "default" in sv:
-                sv["default_value"] = sv.pop("default")
-
 
 def _prune_none(d):
     return {k: v for k, v in d.items() if v is not None}
-
-
-def _http_get(url, headers, validate_certs):
-    return semaphore_request_allow_status("GET", url, body=None, headers=headers, validate_certs=validate_certs)
-
-
-def _http_put(url, payload, headers, validate_certs):
-    body = json.dumps(payload).encode("utf-8")
-    return semaphore_request_allow_status("PUT", url, body=body, headers=headers, validate_certs=validate_certs)
 
 
 def main():
@@ -796,59 +764,15 @@ def main():
     allow_job_arguments = p['allow_job_arguments']
 
     user_tpl = dict(p['template'] or {})
-    original_user_keys = set(user_tpl.keys())
 
     _apply_aliases(user_tpl)
 
-    headers = get_auth_headers(
-        session_cookie=p.get('session_cookie'),
-        api_token=p.get('api_token'),
-    )
-    headers['Content-Type'] = 'application/json'
-    headers.setdefault('Accept', 'application/json')
-
-    url = f"{host}:{port}/api/project/{project_id}/templates/{template_id}"
-    attempts = []
-
-    # 1) GET existing template (baseline for merge-safe PUT)
-    resp_body, status, _ = _http_get(url, headers, validate_certs)
-    attempts.append({"op": "get", "status": status, "url": url})
-
-    if status not in (200,):
-        module.fail_json(
-            msg=f"GET template failed with status {status}: {_as_text(resp_body)}",
-            status=status,
-            attempts=attempts,
-            debug={"url": url},
-        )
-
-    existing_text = _as_text(resp_body)
-    try:
-        existing = json.loads(existing_text) if isinstance(existing_text, str) else existing_text
-    except Exception:
-        module.fail_json(
-            msg="GET returned non-JSON body; cannot safely merge for PUT.",
-            status=status,
-            attempts=attempts,
-            debug={"raw": existing_text},
-        )
-
-    if not isinstance(existing, dict):
-        module.fail_json(
-            msg="GET returned unexpected structure (expected JSON object).",
-            status=status,
-            attempts=attempts,
-            debug={"existing_type": str(type(existing))},
-        )
-
-    # 2) Normalize user-provided fields (ONLY those they provided)
-    # Required fields for update remain required by your module contract:
     for req in ('name', 'app', 'playbook'):
         if not user_tpl.get(req):
             module.fail_json(msg=f"Missing required template field: {req}")
 
     # Normalize type (based on user input if provided; otherwise keep existing)
-    if "type" in user_tpl or "type" in original_user_keys:
+    if "type" in user_tpl:
         raw_type = user_tpl.get('type', "")
         norm_type = TYPE_NORMALIZE.get(
             raw_type if raw_type in ("", "job", "deploy", "build", None) else str(raw_type).lower(),
@@ -873,20 +797,13 @@ def main():
     if "arguments" in user_tpl:
         user_tpl["arguments"] = _normalize_arguments(user_tpl.get("arguments"))
 
-    # Normalize tags/skip_tags if user provided them
-    if "tags" in user_tpl:
-        tags = _normalize_tag_block(user_tpl.get("tags"))
-        if tags is None:
-            user_tpl.pop("tags", None)
-        else:
-            user_tpl["tags"] = tags
-
-    if "skip_tags" in user_tpl:
-        skip_tags = _normalize_tag_block(user_tpl.get("skip_tags"))
-        if skip_tags is None:
-            user_tpl.pop("skip_tags", None)
-        else:
-            user_tpl["skip_tags"] = skip_tags
+    for key in ("tags", "skip_tags"):
+        if key in user_tpl:
+            tags = _normalize_tag_block(user_tpl[key])
+            if tags is None:
+                user_tpl.pop(key)
+            else:
+                user_tpl[key] = tags
 
     if "limit" in user_tpl and user_tpl["limit"] is not None:
         user_tpl["limit"] = str(user_tpl["limit"])
@@ -925,29 +842,52 @@ def main():
             else:
                 user_tpl[bk] = bval
 
-    # 3) Merge user changes into existing object (full PUT semantics)
-    merged = copy.deepcopy(existing)
+    headers = get_auth_headers(
+        session_cookie=p.get('session_cookie'),
+        api_token=p.get('api_token'),
+    )
+    headers.setdefault('Accept', 'application/json')
 
-    # Apply user-provided fields onto merged
-    # IMPORTANT: Only apply prompt_* if user explicitly provided them
-    for k, v in user_tpl.items():
-        if k in PROMPT_KEYS and k not in original_user_keys and k not in user_tpl:
-            # Defensive; should never hit due to dict iteration
-            continue
-        merged[k] = v
+    url = f"{host}:{port}/api/project/{project_id}/templates/{template_id}"
+    attempts = []
 
-    # Ensure IDs always match the URL params, even if the caller supplied them in the payload.
-    merged["id"] = template_id
-    merged["project_id"] = project_id
+    # Fetch a baseline only after the supplied values pass validation.
+    resp_body, status, _ = semaphore_request_allow_status(
+        "GET", url, headers=headers, validate_certs=validate_certs
+    )
+    attempts.append({"op": "get", "status": status, "url": url})
 
-    # Keep allow_parallel alias stable
-    if "allow_parallel_tasks" in merged:
-        merged.pop("allow_parallel_tasks", None)
+    if status != 200:
+        module.fail_json(
+            msg=f"GET template failed with status {status}: {_as_text(resp_body)}",
+            status=status,
+            attempts=attempts,
+            debug={"url": url},
+        )
 
-    # If user did NOT provide prompt keys, ensure we do not accidentally null them
-    # (merge already protects this as we start from existing)
+    try:
+        existing = resp_body if isinstance(resp_body, dict) else json.loads(resp_body)
+    except (TypeError, ValueError):
+        module.fail_json(
+            msg="GET returned non-JSON body; cannot safely merge for PUT.",
+            status=status,
+            attempts=attempts,
+            debug={"raw": _as_text(resp_body)},
+        )
 
-    # 4) Job-type compatibility handling (apply AFTER merge)
+    if not isinstance(existing, dict):
+        module.fail_json(
+            msg="GET returned unexpected structure (expected JSON object).",
+            status=status,
+            attempts=attempts,
+            debug={"existing_type": str(type(existing))},
+        )
+
+    del resp_body
+    # Only top-level fields change. Retain all other server values for the full PUT.
+    merged = {**existing, **user_tpl, "id": template_id, "project_id": project_id}
+    merged.pop("allow_parallel_tasks", None)
+
     eff_type = merged.get("type", "")
     if eff_type is None:
         eff_type = ""
@@ -964,16 +904,14 @@ def main():
             merged.pop("arguments", None)
 
     merged = _prune_none(merged)
-    before = {key: existing.get(key) for key in merged.keys()}
-    after = {key: merged.get(key) for key in merged.keys()}
-    changed = before != after
+    changed = any(existing.get(key) != value for key, value in merged.items())
 
     if module.check_mode:
         module.exit_json(
             changed=changed,
             check_mode=True,
-            before=sanitize_check_mode_value(before),
-            after=sanitize_check_mode_value(after),
+            before=sanitize_check_mode_value({key: existing.get(key) for key in merged}),
+            after=sanitize_check_mode_value(merged),
             attempts=attempts,
         )
 
@@ -985,32 +923,26 @@ def main():
             attempts=attempts,
         )
 
-    # 5) PUT (with fallback strategy if the server rejects some fields)
     def do_put(payload, op):
-        rb, st, _ = _http_put(url, payload, headers, validate_certs)
-        attempts.append({"op": op, "status": st, "url": url, "payload": payload})
-        return rb, st
+        response, code, _ = semaphore_request_allow_status(
+            "PUT", url, body=payload, headers=headers, validate_certs=validate_certs
+        )
+        attempts.append({"op": op, "status": code, "url": url, "payload": payload})
+        return response, code
 
     resp2, status2 = do_put(merged, "put-merged")
 
-    # Fallbacks primarily for older servers rejecting job-template extras
-    if status2 == 400 and merged.get("type", "") == "":
-        # FB1: drop task_params
-        fb1 = copy.deepcopy(merged)
-        fb1.pop("task_params", None)
-        resp2, status2 = do_put(fb1, "put-fb1-drop-task_params")
-
-        # FB2: also drop survey_vars
-        if status2 == 400:
-            fb2 = copy.deepcopy(fb1)
-            fb2.pop("survey_vars", None)
-            resp2, status2 = do_put(fb2, "put-fb2-drop-survey_vars")
-
-        # FB3: also drop arguments
-        if status2 == 400:
-            fb3 = copy.deepcopy(fb2)
-            fb3.pop("arguments", None)
-            resp2, status2 = do_put(fb3, "put-fb3-drop-arguments")
+    # Older servers reject some job fields. Retry only when the payload changes,
+    # retaining a separate snapshot of each actual request in attempts.
+    if merged["type"] == "":
+        fallback = merged
+        for index, field in enumerate(("task_params", "survey_vars", "arguments"), 1):
+            if status2 != 400:
+                break
+            if field in fallback:
+                fallback = fallback.copy()
+                del fallback[field]
+                resp2, status2 = do_put(fallback, f"put-fb{index}-drop-{field}")
 
     if status2 not in (200, 201, 204):
         module.fail_json(

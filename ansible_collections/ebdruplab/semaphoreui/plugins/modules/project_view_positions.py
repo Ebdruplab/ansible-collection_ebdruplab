@@ -61,8 +61,8 @@ def main():
         api.module.fail_json(msg="Supply view IDs mapped to non-negative integer positions.")
     desired = {int(k): v for k, v in positions.items()}
     views, _, _ = api.fetch("/project/{project_id}/views", list)
-    current = {view["id"]: view.get("position", 0) for view in views}
-    if not desired.keys() <= current.keys():
+    current = {view["id"]: view.get("position", 0) for view in views if view["id"] in desired}
+    if len(current) != len(desired):
         api.module.fail_json(msg="Unknown view ID in positions.")
     changed = any(current[k] != v for k, v in desired.items())
     api.write("POST", "/project/{project_id}/views/positions", body=desired, changed=changed)

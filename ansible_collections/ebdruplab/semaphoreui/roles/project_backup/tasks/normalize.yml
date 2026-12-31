@@ -61,7 +61,7 @@
             | list
             | items2dict
           ) -%}
-      {%- set ns.items = ns.items + [normalized] -%}
+      {%- set _ = ns.items.append(normalized) -%}
       {%- endfor -%}
       {{ ns.items | unique(attribute='name') | sort(attribute='name') }}
   loop: "{{ _integration_extraction_value_results.results | default([]) }}"
@@ -89,12 +89,12 @@
 
 - name: "Normalize | Build id->name maps"
   ansible.builtin.set_fact:
-    _key_name_by_id: "{{ dict((_keys_list | map(attribute='id') | list) | zip(_keys_list | map(attribute='name') | list)) }}"
-    _repo_name_by_id: "{{ dict((_repos_list | map(attribute='id') | list) | zip(_repos_list | map(attribute='name') | list)) }}"
-    _inv_name_by_id: "{{ dict((_inventories_list | map(attribute='id') | list) | zip(_inventories_list | map(attribute='name') | list)) }}"
-    _env_name_by_id: "{{ dict((_environments_list | map(attribute='id') | list) | zip(_environments_list | map(attribute='name') | list)) }}"
-    _view_title_by_id: "{{ dict((_views_list | map(attribute='id') | list) | zip(_views_list | map(attribute='title') | list)) }}"
-    _tpl_name_by_id: "{{ dict((_templates_list | map(attribute='id') | list) | zip(_templates_list | map(attribute='name') | list)) }}"
+    _key_name_by_id: "{{ _keys_list | items2dict(key_name='id', value_name='name') }}"
+    _repo_name_by_id: "{{ _repos_list | items2dict(key_name='id', value_name='name') }}"
+    _inv_name_by_id: "{{ _inventories_list | items2dict(key_name='id', value_name='name') }}"
+    _env_name_by_id: "{{ _environments_list | items2dict(key_name='id', value_name='name') }}"
+    _view_title_by_id: "{{ _views_list | items2dict(key_name='id', value_name='title') }}"
+    _tpl_name_by_id: "{{ _templates_list | items2dict(key_name='id', value_name='name') }}"
   tags:
     - normalize
 
@@ -225,7 +225,7 @@
       {%- if (vault.type | default('')) == 'password' and vault.vault_key_id is defined and (vault.vault_key_id in (_key_name_by_id | default({}))) -%}
       {%- set _ = entry.update({'vault_key_name': _key_name_by_id[vault.vault_key_id]}) -%}
       {%- endif -%}
-      {%- set ns.items = ns.items + [entry] -%}
+      {%- set _ = ns.items.append(entry) -%}
       {%- endfor -%}
       {{ ns.items }}
     # Semaphore omits view_id for templates that are not assigned to a board
@@ -291,7 +291,7 @@
       {%- if (vault.type | default('')) == 'password' and vault.vault_key_id is defined and (vault.vault_key_id in (_key_name_by_id | default({}))) -%}
       {%- set _ = entry.update({'vault_key_name': _key_name_by_id[vault.vault_key_id]}) -%}
       {%- endif -%}
-      {%- set ns.items = ns.items + [entry] -%}
+      {%- set _ = ns.items.append(entry) -%}
       {%- endfor -%}
       {{ ns.items }}
     _tpl_id: "{{ item.template_id | default(omit) }}"

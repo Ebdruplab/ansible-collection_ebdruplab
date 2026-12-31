@@ -1,34 +1,32 @@
 #!/usr/bin/env bash
+# Check the modules next to this script, in a checkout or an installed collection.
+set -euo pipefail
 
-# ------------------------------------------------------------
-# Script: check_ansible_docs.sh
-# Description:
-#   Checks whether all Ansible module docs for the given
-#   collection prefix are valid. Prints OK in green and ERROR in red.
-# ------------------------------------------------------------
+collection_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export ANSIBLE_COLLECTIONS_PATH="$(cd "$collection_dir/../../.." && pwd)"
+export ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false
 
-MODULE_PREFIX="ebdruplab.semaphoreui"
-
-COLL_VERSION=$(
-  ansible-galaxy collection list 2>/dev/null \
-  | awk -v c="$MODULE_PREFIX" '$1==c {print $2; exit}'
-)
-[ -z "$COLL_VERSION" ] && COLL_VERSION="unknown"
-
-echo -e "\e[36m=== Testing $MODULE_PREFIX (version: $COLL_VERSION) ===\e[0m"
-echo
-
-for m in $(ansible-doc -l | awk -v p="$MODULE_PREFIX" '$1 ~ p {print $1}'); do
-  OUTPUT=$(ansible-doc "$m" 2>&1)
-  STATUS=$?
-
-  if [ $STATUS -eq 0 ]; then
-    echo -e "\e[32m✔ $m OK\e[0m"
-  else
-    ERROR_LINE=$(echo "$OUTPUT" | grep -m1 -E 'ERROR!|Expected|Unable|failed|Traceback')
-    [ -z "$ERROR_LINE" ] && ERROR_LINE="Documentation parsing failed"
-
-    echo -e "\e[31m✘ $m ERROR\e[0m"
-    echo -e "  \e[31m↳ $ERROR_LINE\e[0m"
-  fi
+modules=()
+for file in "$collection_dir"/plugins/modules/*.py; do
+  [[ -f "$file" && "$file" != */__init__.py ]] || continue
+  name="${file##*/}"
+  modules+=("ebdruplab.semaphoreui.${name%.py}")
 done
+if (( ${#modules[@]} == 0 )); then
+  echo "No Semaphore UI modules found in $collection_dir." >&2
+  exit 1
+fi
+
+# Ansible can warn about a missing plugin and still return success.
+# Use one batch for each format instead of starting Ansible for each module.
+ansible-doc -t module --json "${modules[@]}" | python3 -c '
+import json
+import sys
+
+docs = json.load(sys.stdin)
+missing = [name for name in sys.argv[1:] if not (docs.get(name) or {}).get("doc")]
+if missing:
+    sys.exit("Missing module documentation for " + ", ".join(missing))
+' "${modules[@]}"
+ansible-doc -t module "${modules[@]}" >/dev/null
+printf 'Validated documentation for %d Semaphore UI modules.\n' "${#modules[@]}"

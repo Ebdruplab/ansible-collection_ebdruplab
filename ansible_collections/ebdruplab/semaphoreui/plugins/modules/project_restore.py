@@ -92,15 +92,13 @@ def main():
         session_cookie=module.params.get("session_cookie"),
         api_token=module.params.get("api_token")
     )
-    headers["Content-Type"] = "application/json"
 
     try:
-        body = json.dumps(backup_data).encode("utf-8")
         if module.check_mode:
             exit_check_mode(module)
 
         response_body, status, _ = semaphore_request(
-            "POST", url, body=body, headers=headers, validate_certs=validate_certs
+            "POST", url, body=backup_data, headers=headers, validate_certs=validate_certs
         )
 
         if status != 200:

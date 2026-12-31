@@ -4,7 +4,7 @@
     host: "{{ project_deploy_semaphore_host }}"
     port: "{{ project_deploy_semaphore_port }}"
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
-    session_cookie: "{{ login_result.session_cookie }}"
+    session_cookie: "{{ login_result.session_cookie | default(omit) }}"
   register: _all_users
   when: project_deploy_config.users_access is defined
   tags:
@@ -14,7 +14,7 @@
 
 - name: "Map username -> id"
   ansible.builtin.set_fact:
-    _uname_to_id: "{{ dict(_all_users.users | map(attribute='username') | zip(_all_users.users | map(attribute='id'))) }}"
+    _uname_to_id: "{{ _all_users.users | items2dict(key_name='username', value_name='id') }}"
     _role_display_map:
       owner: "Owner"
       manager: "Manager"
@@ -31,7 +31,7 @@
     host: "{{ project_deploy_semaphore_host }}"
     port: "{{ project_deploy_semaphore_port }}"
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
-    session_cookie: "{{ login_result.session_cookie }}"
+    session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
     sort: name
     order: asc
@@ -79,7 +79,7 @@
     host: "{{ project_deploy_semaphore_host }}"
     port: "{{ project_deploy_semaphore_port }}"
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
-    session_cookie: "{{ login_result.session_cookie }}"
+    session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
     user:
       user_id: "{{ _uname_to_id[item.username] }}"
@@ -95,7 +95,7 @@
   when:
     - project_deploy_config.users_access is defined
     - item.username in _uname_to_id
-    - _uname_to_id[item.username] not in (_uid_to_role_key.keys() | list)
+    - _uname_to_id[item.username] not in _uid_to_role_key
   tags:
     - project_deploy
     - users
@@ -106,7 +106,7 @@
     host: "{{ project_deploy_semaphore_host }}"
     port: "{{ project_deploy_semaphore_port }}"
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
-    session_cookie: "{{ login_result.session_cookie }}"
+    session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
     user_id: "{{ _uname_to_id[item.username] }}"
     user:
@@ -138,7 +138,7 @@
       {{
         project_deploy_config.users_access | default([])
         | map(attribute='username')
-        | select('in', (_uname_to_id.keys() | list))
+        | select('in', _uname_to_id)
         | map('extract', _uname_to_id)
         | list
       }}
@@ -169,7 +169,7 @@
     host: "{{ project_deploy_semaphore_host }}"
     port: "{{ project_deploy_semaphore_port }}"
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
-    session_cookie: "{{ login_result.session_cookie }}"
+    session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
     user_id: "{{ item.id }}"
   loop: "{{ _proj_users.users | default([]) }}"

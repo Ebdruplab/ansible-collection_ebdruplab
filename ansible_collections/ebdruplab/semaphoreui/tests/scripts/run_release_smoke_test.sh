@@ -67,6 +67,13 @@ fi
 
 export ANSIBLE_COLLECTIONS_PATH="${REPOSITORY_DIR}"
 
+echo "Checking migration playbook syntax"
+ansible-playbook --syntax-check -i 'localhost,' "${COLLECTION_DIR}/examples/migration_4_to_5.yml"
+
+echo "Running project selection regression test"
+ansible-playbook -i 'localhost,' --connection=local \
+  "${COLLECTION_DIR}/tests/regression/test_project_selection.yml"
+
 echo "Running backup regression test for templates without a board view"
 ansible-playbook -i 'localhost,' --connection=local \
   "${COLLECTION_DIR}/tests/regression/test_template_without_view.yml"

@@ -52,14 +52,14 @@ You can use either:
 
 ### Target project
 
-Use one of these:
+Set a positive project ID to back up the project directly without listing projects.
 
 ```yaml
-project_backup_project_name: ""
-project_backup_project_id: 0
+project_backup_project_id: 7
 ```
 
-If both are set, the project name is preferred.
+To select by name, set `project_backup_project_name`. A non-empty name takes precedence over the ID.
+The role uses the first exact match. It fails if no project matches or an extra variable forces a different ID.
 
 ### Output
 

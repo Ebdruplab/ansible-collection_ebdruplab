@@ -30,7 +30,8 @@
   ansible.builtin.set_fact:
     current_project_id: "{{ matching_projects[0].id }}"
   when:
-    - current_project_id is not defined
+    # An earlier invocation of this role may have set current_project_id for a different project.
+    - created_project is skipped
     - project_exists
     - (project_deploy_force_project_update | bool)
 

@@ -152,6 +152,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _repo_list_after
+  when: _desired_repositories | length > 0
   tags:
     - project_deploy
     - repositories
@@ -159,13 +160,9 @@
 
 - name: "Set Created Repositories Fact"
   ansible.builtin.set_fact:
-    created_repos_by_name: >-
-      {{
-        dict(
-          (_repo_list_after['repositories'] | default([])) | map(attribute='name') | list
-          | zip((_repo_list_after['repositories'] | default([])))
-        )
-      }}
+    created_repos_by_name: "{{ dict(_repositories | map(attribute='name') | zip(_repositories)) }}"
+  vars:
+    _repositories: "{{ (_repo_list if _repo_list_after is skipped else _repo_list_after).get('repositories', []) }}"
   tags:
     - project_deploy
     - repositories

@@ -58,7 +58,7 @@ def main():
         authenticated=False,
     )
     raw = (api.params["username"] + ":" + api.params["password"]).encode("utf-8")
-    headers = {"Authorization": "Basic " + b64encode(raw).decode("ascii")}
+    headers = {"Authorization": "Basic " + b64encode(raw).decode("ascii"), "Accept-Encoding": "gzip"}
     api.read("/metrics", "metrics", str, text=True, headers=headers)
 
 

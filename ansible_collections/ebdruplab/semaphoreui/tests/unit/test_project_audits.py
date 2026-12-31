@@ -84,6 +84,45 @@ class ProjectAuditTests(unittest.TestCase):
         self.assertFalse(self.audit("project_resource_duplicates", [Response(None) for _ in range(6)],
                                     ["environment", "inventory", "keys", "repositories", "templates", "views"])["has_duplicates"])
 
+    def test_opt_in_schedule_and_integration_duplicate_names(self):
+        schedules = [
+            {"id": 9, "name": "nightly", "active": False, "task_params": "sensitive"},
+            {"id": 5, "name": "nightly", "active": True},
+            {"id": 4, "name": "Nightly", "active": True},
+            {"id": 8, "name": "nightly", "active": True},
+        ]
+        integrations = [
+            {"id": 3, "name": "webhook", "secret": "sensitive"},
+            {"id": 7, "name": "nightly"},
+            {"id": 2, "name": "webhook"},
+            {"id": 1, "name": "nightly"},
+        ]
+        result = self.audit(
+            "project_resource_duplicates",
+            [Response(schedules), Response(integrations)],
+            ["schedules", "integrations"],
+            resources=["schedule", "integration", "schedule"],
+            include_names=True,
+        )
+        self.assertTrue(result["has_duplicates"])
+        self.assertEqual(result["duplicates"], [
+            {"resource": "schedule", "name": "nightly", "ids": [5, 8, 9]},
+            {"resource": "integration", "name": "nightly", "ids": [1, 7]},
+            {"resource": "integration", "name": "webhook", "ids": [2, 3]},
+        ])
+
+    def test_opt_in_duplicate_scans_hide_names_and_validate_records(self):
+        for kind in ("integration", "schedule"):
+            rows = [{"id": 4, "name": "sensitive"}, {"id": 2, "name": "sensitive"}]
+            result = self.audit("project_resource_duplicates", [Response(rows)], [kind + "s"], resources=[kind])
+            self.assertEqual(result["duplicates"], [{"resource": kind, "ids": [2, 4]}])
+            for bad in ({"id": 3}, {"id": 3, "name": 8}, {"id": 4, "name": "sensitive"},
+                        {"id": 3, "name": "sensitive", "project_id": 9}):
+                with self.subTest(kind=kind, bad=bad), self.assertRaises(Failed) as failure:
+                    invoke("project_resource_duplicates", {"project_id": 7, "resources": [kind]},
+                           [Response([*rows, bad])])
+                self.assertNotIn("sensitive", str(failure.exception))
+
     def test_bounded_usage_scan_handles_extra_reference_groups(self):
         records = [{"id": index} for index in (9, 1, 6, 8)]
         for kind, path in (("environment", "environment"), ("key", "keys"), ("inventory", "inventory"), ("repository", "repositories")):

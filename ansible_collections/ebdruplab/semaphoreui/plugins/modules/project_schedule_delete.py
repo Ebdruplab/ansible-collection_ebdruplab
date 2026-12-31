@@ -9,7 +9,6 @@ from ..module_utils.semaphore_api import (
     semaphore_get_json,
     get_auth_headers,
 )
-import json
 
 DOCUMENTATION = r'''
 ---
@@ -95,25 +94,13 @@ def main():
     session_cookie = module.params.get('session_cookie')
     api_token = module.params.get('api_token')
 
-    try:
-        project_id = int(module.params['project_id'])
-        schedule_id = int(module.params['schedule_id'])
-    except Exception as e:
-        module.fail_json(msg=f"Invalid numeric input: {str(e)}")
-
+    project_id = module.params["project_id"]
+    schedule_id = module.params["schedule_id"]
     url = f"{host}:{port}/api/project/{project_id}/schedules/{schedule_id}"
 
     headers = get_auth_headers(session_cookie=session_cookie, api_token=api_token)
-    headers['Content-Type'] = 'application/json'
-
-    # Including ID and project_id in DELETE body
-    payload = {
-        "id": schedule_id,
-        "project_id": project_id
-    }
 
     try:
-        body = json.dumps(payload).encode("utf-8")
         current_schedule, response_body, response_status, _ = semaphore_get_json(
             url,
             headers=headers,
@@ -140,7 +127,7 @@ def main():
         _, status, _ = semaphore_request(
             method="DELETE",
             url=url,
-            body=body,
+            body={"id": schedule_id, "project_id": project_id},
             headers=headers,
             validate_certs=validate_certs
         )

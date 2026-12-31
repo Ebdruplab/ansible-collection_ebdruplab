@@ -29,7 +29,7 @@ ansible-galaxy collection install ebdruplab.semaphoreui
 Install a specific version:
 
 ```bash
-ansible-galaxy collection install ebdruplab.semaphoreui:==5.1.0
+ansible-galaxy collection install ebdruplab.semaphoreui:==5.2.0
 ```
 
 ## Install (from GitHub Releases)
@@ -61,22 +61,22 @@ Release tags follow these naming conventions:
 
 ### Example: Semaphore UI
 
-Install Semaphore UI version 5.1.0 from GitHub Releases:
+Install Semaphore UI version 5.2.0 from GitHub Releases:
 
 ```bash
 ansible-galaxy collection install \
-  https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.1.0/ebdruplab-semaphoreui-5.1.0.tar.gz
+  https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.2.0/ebdruplab-semaphoreui-5.2.0.tar.gz
 ```
 
 To replace an existing installation, append `--force`:
 
 ```bash
 ansible-galaxy collection install \
-  https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.1.0/ebdruplab-semaphoreui-5.1.0.tar.gz \
+  https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.2.0/ebdruplab-semaphoreui-5.2.0.tar.gz \
   --force
 ```
 
-Replace `5.1.0` with an available release version.
+Replace `5.2.0` with an available release version.
 
 ### Install using requirements.yml
 
@@ -85,7 +85,7 @@ For reproducible deployments, CI/CD pipelines and automated dependency managemen
 ```yaml
 ---
 collections:
-  - name: https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.1.0/ebdruplab-semaphoreui-5.1.0.tar.gz
+  - name: https://github.com/Ebdruplab/ansible-collection_ebdruplab/releases/download/v5.2.0/ebdruplab-semaphoreui-5.2.0.tar.gz
     type: url
 ```
 
@@ -106,7 +106,7 @@ The release workflow verifies the archive manifest and checksum before publicati
 To manually verify a downloaded archive:
 
 ```bash
-sha256sum ebdruplab-semaphoreui-5.1.0.tar.gz
+sha256sum ebdruplab-semaphoreui-5.2.0.tar.gz
 ```
 
 Compare the resulting digest with the SHA-256 digest recorded in the corresponding GitHub Release.
@@ -156,7 +156,7 @@ Select the collection to build and install:
 
 ```bash
 COLLECTION_NAME=semaphoreui
-VERSION=5.1.0
+VERSION=5.2.0
 
 ansible-galaxy collection build \
   "ansible_collections/ebdruplab/${COLLECTION_NAME}" \

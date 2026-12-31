@@ -11,7 +11,6 @@ from ..module_utils.semaphore_api import (
     get_auth_headers,
     sanitize_check_mode_value,
 )
-import json
 
 DOCUMENTATION = r"""
 ---
@@ -149,7 +148,7 @@ def main():
 
         _, status, _ = semaphore_put(
             url,
-            body=json.dumps(payload).encode("utf-8"),
+            body=payload,
             headers=headers,
             validate_certs=validate_certs
         )

@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r"""
 ---
 module: user_get
@@ -67,46 +63,15 @@ user:
   returned: success
 """
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            user_id=dict(type='int'),
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
-    )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
-
-    user_id = module.params["user_id"]
-    url = f"{host}:{port}/api/user" if user_id is None else f"{host}:{port}/api/users/{user_id}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        response_body, status, _ = semaphore_get(url, headers=headers, validate_certs=validate_certs)
-
-        if status != 200:
-            module.fail_json(msg=f"Failed to get user: HTTP {status}", response=response_body)
-
-        user_data = json.loads(response_body)
-        module.exit_json(changed=False, user=user_data)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    module = read_module(user_id=dict(type="int"))
+    path = "/user" if module.params["user_id"] is None else "/users/{user_id}"
+    user = get_json(module, path)
+    module.exit_json(changed=False, user=user)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

@@ -62,17 +62,26 @@ unfinished_task_ids:
   returned: success
 """
 
-from ..module_utils.semaphore_reports import FINISHED_TASK, summarize, task_page
+from ..module_utils.semaphore_reports import FINISHED_TASK, ExecutionSummary, task_page
 
 
 def main():
     api, tasks, status = task_page()
+    summary = ExecutionSummary()
+    errors = []
+    unfinished = []
+    for task in tasks:
+        summary.add(task)
+        if task["status"] == "error":
+            errors.append(task["id"])
+        elif task["status"] not in FINISHED_TASK:
+            unfinished.append(task["id"])
     api.module.exit_json(
         changed=False,
         status=status,
-        summary=summarize(tasks, FINISHED_TASK),
-        error_task_ids=[t["id"] for t in tasks if t["status"] == "error"],
-        unfinished_task_ids=[t["id"] for t in tasks if t["status"] not in FINISHED_TASK],
+        summary=summary.facts(),
+        error_task_ids=errors,
+        unfinished_task_ids=unfinished,
     )
 
 

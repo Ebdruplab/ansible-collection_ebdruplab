@@ -1,7 +1,6 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
-import copy
 import json
 
 from ..module_utils.semaphore_resources import create_api, create_if_missing, resource_path
@@ -16,8 +15,7 @@ description:
   - Creates a Semaphore template in a project.
   - Supports UI-style payloads that include C(task_params.allow_override_*) flags (as observed from the GUI).
   - Optionally maps user-friendly C(prompt_*) keys to C(task_params.allow_override_*) keys.
-  - Performs a merge-safe C(GET → merge → PUT) after creation to ensure override flags persist on Semaphore versions
-    that ignore them during create or partially persist task_params.
+  - Reads back the new template and sends a merged C(PUT) only when Semaphore has not persisted all requested settings.
 
 options:
   state:
@@ -278,7 +276,7 @@ status:
 
 attempts:
   description:
-    - List of API operations performed (create, optional get-after-create, update-merge).
+    - List of API operations performed (create, get-after-create, optional update-merge).
   type: list
   returned: when the operation is performed
 
@@ -382,19 +380,13 @@ def normalize_task_params(tp):
             continue
 
         # tags/skip_tags/limit: GUI commonly sends arrays; normalize string to list
-        if isinstance(v, str):
-            out[k] = [v]
-        elif isinstance(v, list):
-            out[k] = v
-        else:
-            out[k] = v
+        out[k] = [v] if isinstance(v, str) else v
 
     return out
 
 
 def apply_prompt_mappings(tpl):
-    tp = tpl.get("task_params")
-    tp = tp if isinstance(tp, dict) else {}
+    tp = normalize_task_params(tpl.get("task_params"))
 
     if "prompt_arguments" in tpl:
         tpl["allow_override_args_in_task"] = normalize_bool(tpl.pop("prompt_arguments"))
@@ -408,22 +400,24 @@ def apply_prompt_mappings(tpl):
 
 
 def merge_for_put(server_obj, desired_payload):
-    merged = copy.deepcopy(server_obj)
-
-    for k, v in desired_payload.items():
-        if k == "task_params":
-            merged_tp = merged.get("task_params")
-            merged_tp = merged_tp if isinstance(merged_tp, dict) else {}
-            v = v if isinstance(v, dict) else {}
-            for tk, tv in v.items():
-                merged_tp[tk] = tv
-            merged["task_params"] = merged_tp
-        else:
-            merged[k] = v
-
-    merged["app"] = merged.get("app") or desired_payload.get("app") or "ansible"
-    merged["type"] = merged.get("type", desired_payload.get("type", ""))
+    merged = {**server_obj, **desired_payload}
+    existing = server_obj.get("task_params")
+    if isinstance(existing, dict):
+        merged["task_params"] = {**existing, **desired_payload["task_params"]}
+    merged["app"] = merged.get("app") or "ansible"
     return merged
+
+
+def persisted_flags(current, desired):
+    """Python equates True and 1, but a stored number is not a boolean flag."""
+    if "allow_override_args_in_task" in desired:
+        if current.get("allow_override_args_in_task") is not desired["allow_override_args_in_task"]:
+            return False
+    params = current.get("task_params")
+    return all(
+        isinstance(params, dict) and params.get(key) is value
+        for key, value in desired["task_params"].items() if key.startswith("allow_override_")
+    )
 
 
 def main():
@@ -431,7 +425,7 @@ def main():
     module = api.module
     p = api.params
     project_id = p["project_id"]
-    tpl = copy.deepcopy(p["template"])
+    tpl = p["template"].copy()
     tpl["project_id"] = project_id
     tpl["app"] = tpl.get("app", "ansible")
 
@@ -447,7 +441,6 @@ def main():
         tpl["allow_override_args_in_task"] = normalize_bool(tpl["allow_override_args_in_task"])
 
     tpl = apply_prompt_mappings(tpl)
-    tpl["task_params"] = normalize_task_params(tpl.get("task_params"))
 
     create_payload = prune(tpl, ALLOWED_CREATE_FIELDS)
 
@@ -460,11 +453,11 @@ def main():
     server_obj, read_status, _ = api.fetch(path, dict)
     attempts.append({"op": "get-after-create", "status": read_status})
     merged = merge_for_put(server_obj, create_payload)
-    _, update_status, _ = api.call("PUT", path, body=merged)
-    attempts.append({"op": "update-merge", "status": update_status})
-    module.exit_json(
-        changed=True, status=update_status, template=merged, attempts=attempts, request=create_payload
-    )
+    status = read_status
+    if merged != server_obj or not persisted_flags(server_obj, create_payload):
+        _, status, _ = api.call("PUT", path, body=merged)
+        attempts.append({"op": "update-merge", "status": status})
+    module.exit_json(changed=True, status=status, template=merged, attempts=attempts, request=create_payload)
 
 
 if __name__ == "__main__":

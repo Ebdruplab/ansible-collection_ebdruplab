@@ -33,16 +33,22 @@
   ansible.builtin.include_tasks:
     file: project_preflight.yml
 
-- name: "Proeced with project deployment and creation of ressources"
+- name: "Deploy the project and its resources"
   block:
 
     - name: "Include project file"
       ansible.builtin.include_tasks:
         file: project.yml
 
-    - name: "Include project file"
+    - name: "Manage project members"
       ansible.builtin.include_tasks:
         file: project_user.yml
+      when:
+        - project_deploy_config.users_access is defined
+        - >-
+          (project_deploy_config.users_access | length > 0)
+          or (project_deploy_variable_delete | bool)
+          or (project_deploy_debug | bool)
 
     - name: "Include keys file"
       ansible.builtin.include_tasks:

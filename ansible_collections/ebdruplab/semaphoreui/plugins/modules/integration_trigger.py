@@ -57,6 +57,8 @@ workflow_run_ids:
   returned: when the API returns this result
 """
 
+import json
+
 from ..module_utils.semaphore_endpoint import Semaphore
 
 
@@ -82,7 +84,9 @@ def main():
         headers[key] = str(value)
     if api.module.check_mode:
         api.module.exit_json(changed=True, check_mode=True, skipped_execution=True)
-    _, status, result = api.call(p["method"], path, headers=headers, body=p["payload"])
+    # Webhook signatures supplied in headers can cover the exact JSON bytes.
+    body = json.dumps(p["payload"]).encode("utf-8") if p["payload"] is not None else None
+    _, status, result = api.call(p["method"], path, headers=headers, body=body)
     tasks = result.get_all("X-Semaphore-Task-ID", [])
     runs = result.get_all("X-Semaphore-Workflow-Run-ID", [])
     api.module.exit_json(changed=bool(tasks or runs), status=status, task_ids=tasks, workflow_run_ids=runs)

@@ -27,6 +27,13 @@ def canonical_json(value):
         return value
 
 
+def equal_json(left, right):
+    """Skip parsing identical strings and inherited values. JSON distinguishes true from 1."""
+    if left is right or (isinstance(left, str) and left == right):
+        return True
+    return canonical_json(left) == canonical_json(right)
+
+
 def resource_path(kind):
     return "/project/{project_id}/" + LOOKUP_RESOURCES[kind]
 
@@ -95,7 +102,6 @@ def update_resource(api, kind, desired, fields, required):
         if desired.get("type", current.get("type")) != "file":
             api.module.fail_json(msg="inventory_file requires a file inventory.")
         desired["inventory"] = desired.pop("inventory_file")
-    before = {k: current.get(k) for k in desired}
     payload = {k: current[k] for k in fields if k in current}
     payload.update(desired)
     payload.update(identity)
@@ -106,12 +112,12 @@ def update_resource(api, kind, desired, fields, required):
             api.module.fail_json(msg="A file inventory requires a repository and path.")
         if payload["type"] in ("static", "static-yaml") and current.get("type") == "file":
             payload["repository_id"] = None
-    changed = before != desired
+    changed = any(current.get(k) != v for k, v in desired.items())
     if api.module.check_mode:
         api.module.exit_json(
             changed=changed,
             check_mode=True,
-            before=sanitize_check_mode_value(before),
+            before=sanitize_check_mode_value({k: current.get(k) for k in desired}),
             after=sanitize_check_mode_value(desired),
         )
     if not changed:

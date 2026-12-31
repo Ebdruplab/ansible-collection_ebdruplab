@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r"""
 ---
 module: project_template_list
@@ -85,70 +81,17 @@ status:
   returned: always
 """
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-            sort=dict(type="str", required=False),
-            order=dict(type="str", required=False, choices=["asc", "desc"]),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+    module = read_module(
+        project_id=dict(type="int", required=True),
+        sort=dict(type="str", required=False),
+        order=dict(type="str", choices=["asc", "desc"]),
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/project/{project_id}/templates"
-    q = []
-    if module.params.get("sort"):
-        q.append(f"sort={module.params['sort']}")
-    if module.params.get("order"):
-        q.append(f"order={module.params['order']}")
-    if q:
-        url += "?" + "&".join(q)
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers.setdefault("Accept", "application/json")
-
-    try:
-        resp_body, status, _ = semaphore_get(
-            url, headers=headers, validate_certs=validate_certs
-        )
-
-        if status != 200:
-            text = resp_body.decode() if isinstance(resp_body, (bytes, bytearray)) else str(resp_body)
-            module.fail_json(msg=f"GET failed with status {status}: {text}", status=status)
-
-        # Robust JSON normalization
-        if isinstance(resp_body, (bytes, bytearray)):
-            text = resp_body.decode()
-            try:
-                templates = json.loads(text)
-            except Exception:
-                templates = []
-        elif isinstance(resp_body, str):
-            try:
-                templates = json.loads(resp_body)
-            except Exception:
-                templates = []
-        else:
-            templates = resp_body if isinstance(resp_body, list) else []
-
-        module.exit_json(changed=False, templates=templates, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    templates = get_json(module, "/project/{project_id}/templates", fallback=[])
+    module.exit_json(changed=False, templates=templates, status=200)
 
 
 if __name__ == "__main__":

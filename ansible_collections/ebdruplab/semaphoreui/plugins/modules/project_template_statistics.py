@@ -56,8 +56,7 @@ unassigned:
 from collections import defaultdict
 
 from ..module_utils.semaphore_reports import (
-    FINISHED_TASK,
-    summarize,
+    ExecutionSummary,
     task_page,
     valid_id,
 )
@@ -65,19 +64,17 @@ from ..module_utils.semaphore_reports import (
 
 def main():
     api, tasks, status = task_page(by_template=True)
-    groups = defaultdict(list)
+    groups = defaultdict(ExecutionSummary)
     unassigned = 0
     for task in tasks:
         if valid_id(task.get("template_id")):
-            groups[task["template_id"]].append(task)
+            groups[task["template_id"]].add(task)
         else:
             unassigned += 1
-    api.module.exit_json(
-        changed=False,
-        status=status,
-        templates=[{"template_id": key, **summarize(groups[key], FINISHED_TASK)} for key in sorted(groups)],
-        unassigned=unassigned,
-    )
+    templates = []
+    for key in sorted(groups):
+        templates.append({"template_id": key, **groups.pop(key).facts()})
+    api.module.exit_json(changed=False, status=status, templates=templates, unassigned=unassigned)
 
 
 if __name__ == "__main__":

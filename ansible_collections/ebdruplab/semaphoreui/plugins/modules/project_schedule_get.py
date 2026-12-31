@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r'''
 ---
 module: project_schedule_get
@@ -66,56 +62,17 @@ schedule:
   returned: always
 '''
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            project_id=dict(type='int', required=True),
-            schedule_id=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
+    module = read_module(
+        project_id=dict(type="int", required=True),
+        schedule_id=dict(type="int", required=True),
     )
+    schedule = get_json(module, "/project/{project_id}/schedules/{schedule_id}")
+    module.exit_json(changed=False, schedule=schedule)
 
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
 
-    try:
-        project_id = int(module.params["project_id"])
-        schedule_id = int(module.params["schedule_id"])
-    except Exception as e:
-        module.fail_json(msg=f"Invalid numeric input: {e}")
-
-    url = f"{host}:{port}/api/project/{project_id}/schedules/{schedule_id}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        response_body, status, _ = semaphore_get(
-            url=url,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status != 200:
-            msg = response_body if isinstance(response_body, str) else response_body.decode()
-            module.fail_json(msg=f"Failed to fetch schedule: HTTP {status} - {msg}", status=status)
-
-        schedule = json.loads(response_body)
-        module.exit_json(changed=False, schedule=schedule)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

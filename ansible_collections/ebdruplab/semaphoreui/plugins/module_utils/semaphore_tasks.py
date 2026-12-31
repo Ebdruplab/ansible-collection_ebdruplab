@@ -10,6 +10,7 @@ TASKS = "/project/{project_id}/tasks"
 FINISHED = ("success", "error", "stopped")
 # Semaphore's IsFinished keeps rejected and confirmed pending until the runner exits.
 PENDING = ("waiting", "starting", "running", "stopping", "waiting_confirmation", "confirmed", "rejected")
+TASK_STATES = FINISHED + PENDING
 REUSABLE = (
     "inventory_id",
     "build_task_id",
@@ -51,25 +52,35 @@ class _TaskRead:
 
     def __init__(self, api, task_id, changed):
         self.module = api.module
+        self.base_url = api.base_url
         self.params = dict(api.params, task_id=task_id)
         self.result = {"changed": changed, "task_id": task_id}
 
     def fail_json(self, **error):
         self.module.fail_json(**{**self.result, **error})
 
-    def get(self):
-        task, status, _ = request(self, "GET", TASKS + "/{task_id}", sensitive=True)
+    def get(self, *, timeout=None):
+        task, status, _ = request(
+            self, "GET", TASKS + "/{task_id}", sensitive=True, base_url=self.base_url, timeout=timeout
+        )
         self.result["status"] = status
         if (
             not isinstance(task, dict)
             or not _positive_id(task.get("id"))
             or task["id"] != self.params["task_id"]
             or task.get("project_id", self.params["project_id"]) != self.params["project_id"]
-            or task.get("status") not in FINISHED + PENDING
+            or task.get("status") not in TASK_STATES
         ):
             self.fail_json(msg="Expected the requested task and a recognized Semaphore task status.")
         self.result["task_status"] = task["status"]
         return task
+
+
+def _finish_task(api, result):
+    state = result["task_status"]
+    if api.params["fail_on_error"] and state != "success":
+        api.module.fail_json(msg=f"Semaphore task {result['task_id']} finished with status {state}.", **result)
+    api.module.exit_json(**result)
 
 
 def wait_for_task(api, task_id, *, changed=False):
@@ -81,12 +92,9 @@ def wait_for_task(api, task_id, *, changed=False):
             poll.fail_json(
                 msg="Timed out waiting for the task. Check its status before starting another run."
             )
-        poll.params["timeout"] = min(api.params["timeout"], remaining)
-        state = poll.get()["status"]
+        state = poll.get(timeout=min(api.params["timeout"], remaining))["status"]
         if state in FINISHED:
-            if api.params["fail_on_error"] and state != "success":
-                poll.fail_json(msg=f"Semaphore task {task_id} finished with status {state}.")
-            api.module.exit_json(**poll.result)
+            _finish_task(api, poll.result)
         remaining = deadline - time.monotonic()
         if remaining > 0:
             time.sleep(min(api.params["poll_interval"], remaining))
@@ -119,8 +127,8 @@ def _payload(api, source):
     return payload
 
 
-def submit_task(*, retry=False):
-    api = task_api(submit=True, retry=retry)
+def _submit(api, retry):
+    """Keep the original task, request body and POST response out of the wait loop."""
     source = {}
     if retry:
         source = _TaskRead(api, api.params["task_id"], False).get()
@@ -152,9 +160,18 @@ def submit_task(*, retry=False):
             changed=True,
             status=status,
         )
-    if api.params["wait"]:
-        wait_for_task(api, task["id"], changed=True)
     result = {"changed": True, "task_id": task["id"], "status": status}
-    if task.get("status") in FINISHED + PENDING:
+    if task.get("status") in TASK_STATES:
         result["task_status"] = task["status"]
+    return result
+
+
+def submit_task(*, retry=False):
+    api = task_api(submit=True, retry=retry)
+    result = _submit(api, retry)
+    if api.params["wait"]:
+        # A fast run can already be terminal in the verified submission response.
+        if result.get("task_status") in FINISHED:
+            _finish_task(api, result)
+        wait_for_task(api, result["task_id"], changed=True)
     api.module.exit_json(**result)

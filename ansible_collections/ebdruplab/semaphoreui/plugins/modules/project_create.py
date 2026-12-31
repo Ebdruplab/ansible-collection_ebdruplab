@@ -141,6 +141,36 @@ project:
     max_parallel_tasks: 5
 """
 
+
+def find_project_id(module, url, headers):
+    """Keep the raw list response and decoded rows local to the lookup."""
+    projects, response_body, status, _ = semaphore_get_json(
+        url, headers=headers, validate_certs=module.params["validate_certs"]
+    )
+    if status != 200 or not isinstance(projects, list):
+        module.fail_json(
+            msg=f"Failed to list projects for lookup: HTTP {status}",
+            status=status,
+            response=response_body,
+        )
+    name = module.params["name"]
+    match = None
+    count = 0
+    for project in projects:
+        if project.get("name") == name:
+            match = project
+            count += 1
+    if count > 1:
+        module.fail_json(
+            msg=f"Project lookup for '{name}' matched {count} resources; specify id to select one explicitly."
+        )
+    if match is None:
+        return None
+    if type(match.get("id")) is not int:
+        module.fail_json(msg="Matched project has no valid ID.")
+    return match["id"]
+
+
 def main():
     module = AnsibleModule(
         argument_spec=dict(
@@ -169,7 +199,6 @@ def main():
         session_cookie=module.params.get("session_cookie"),
         api_token=module.params.get("api_token")
     )
-    headers["Content-Type"] = "application/json"
 
     project_data = {
         "name": module.params["name"],
@@ -185,29 +214,10 @@ def main():
 
     try:
         if state == 'present':
-            if project_id:
-                matches = [{'id': project_id}]
-            else:
-                projects, response_body, status, _ = semaphore_get_json(
-                    url, headers=headers, validate_certs=module.params['validate_certs']
-                )
-                if status != 200 or not isinstance(projects, list):
-                    module.fail_json(
-                        msg=f"Failed to list projects for lookup: HTTP {status}",
-                        status=status,
-                        response=response_body,
-                    )
-                matches = [project for project in projects if project.get('name') == project_data['name']]
-                if len(matches) > 1:
-                    module.fail_json(
-                        msg=(f"Project lookup for '{project_data['name']}' matched {len(matches)} resources; "
-                             "specify id to select one explicitly.")
-                    )
+            if not project_id:
+                project_id = find_project_id(module, url, headers)
 
-            if len(matches) == 1:
-                project_id = matches[0].get('id')
-                if not isinstance(project_id, int):
-                    module.fail_json(msg="Matched project has no valid ID.")
+            if project_id is not None:
                 item_url = f"{host}:{port}/api/project/{project_id}"
                 current, response_body, status, _ = semaphore_get_json(
                     item_url, headers=headers, validate_certs=module.params['validate_certs']
@@ -234,7 +244,7 @@ def main():
 
                 response_body, status, _ = semaphore_put(
                     item_url,
-                    body=json.dumps(payload).encode('utf-8'),
+                    body=payload,
                     headers=headers,
                     validate_certs=module.params['validate_certs'],
                 )
@@ -242,14 +252,13 @@ def main():
                     module.fail_json(msg=f"Failed to update project: HTTP {status} - {response_body}", status=status)
                 module.exit_json(changed=True, project=payload, status=status)
 
-        project_data.update(demo=module.params["demo"], type="")
-        body = json.dumps(project_data).encode("utf-8")
         if module.check_mode:
             exit_check_mode(module)
 
+        project_data.update(demo=module.params["demo"], type="")
         response_body, status, _ = semaphore_post(
             url,
-            body=body,
+            body=project_data,
             headers=headers,
             validate_certs=module.params["validate_certs"]
         )

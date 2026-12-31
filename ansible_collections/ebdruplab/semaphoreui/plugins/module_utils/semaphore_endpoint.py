@@ -5,41 +5,28 @@ import json
 from http.client import HTTPException
 from string import Formatter
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.urls import open_url
 
-from .semaphore_api import get_auth_headers
+from .semaphore_api import encode_json, get_auth_headers, read_body, server_url
 
 
 def endpoint_path(pattern, params):
     """Expand only the identifiers declared in a module's fixed route."""
+    if "{" not in pattern and "}" not in pattern:
+        return pattern
     parts = {}
     for _, name, _, _ in Formatter().parse(pattern):
         if not name:
             continue
         value = params.get(name)
-        if value is None or value in ("", ".", "..") or "/" in str(value) or "\\" in str(value):
+        segment = str(value) if value is not None else ""
+        if segment in ("", ".", "..") or "/" in segment or "\\" in segment:
             raise ValueError("Invalid or missing path parameter: " + name)
-        parts[name] = quote(str(value), safe="")
+        parts[name] = quote(segment, safe="")
     return pattern.format_map(parts)
-
-
-def server_url(params):
-    host = urlsplit(params["host"])
-    port = params["port"]
-    if (
-        host.scheme not in ("http", "https")
-        or not host.hostname
-        or host.username is not None
-        or host.port is not None
-        or host.query
-        or host.fragment
-        or not 1 <= port <= 65535
-    ):
-        raise ValueError("Supply host as http(s)://hostname and port separately.")
-    return f"{host.scheme}://{host.netloc}:{port}{host.path.rstrip('/')}/api"
 
 
 def request(
@@ -56,39 +43,52 @@ def request(
     allow_unauthorized=False,
     allow_not_found=False,
     allow_redirect=False,
+    base_url=None,
+    timeout=None,
+    require_complete=False,
 ):
     """Keep credentials on the configured origin. Never echo the body on failure."""
     params = module.params
     try:
-        url = server_url(params) + endpoint_path(path, params)
-        query_string = urlencode({k: v for k, v in (query or {}).items() if v is not None}, doseq=True)
-        if query_string:
-            url += "?" + query_string
+        url = (base_url or server_url(params)) + endpoint_path(path, params)
+        if query:
+            query_string = urlencode({k: v for k, v in query.items() if v is not None}, doseq=True)
+            if query_string:
+                url += "?" + query_string
         if headers is None:
             headers = get_auth_headers(params.get("session_cookie"), params.get("api_token"))
-        data = json.dumps(body).encode("utf-8") if body is not None else None
+            if method == "GET" and not binary:
+                headers["Accept-Encoding"] = "gzip"
+        data = body if body is None or isinstance(body, bytes) else encode_json(body)
         response = open_url(
             url,
             method=method,
             data=data,
             headers=headers,
             validate_certs=params["validate_certs"],
-            timeout=params.get("timeout", 30),
+            timeout=timeout if timeout is not None else params.get("timeout", 30),
             follow_redirects="none",
             use_netrc=False,
+            # read_body handles compression after HTTP chunk framing.
+            decompress=False,
         )
         with response:
             status = response.getcode()
-            raw = response.read()
             if not 200 <= status < 300:
                 module.fail_json(msg=f"Unexpected HTTP status from {path}.", status=status)
             if response.headers.get_content_type() == "text/html":
                 module.fail_json(msg="Semaphore returned HTML. Check the API base URL.", status=status)
+            if require_complete and (
+                status != 200
+                or any(value.lower() != "false" for value in response.headers.get_all("X-Has-Next", []))
+            ):
+                module.fail_json(msg="Expected a complete resource list.", status=status)
+            raw = read_body(response)
             if binary:
                 result = raw
             elif text:
                 result = raw.decode("utf-8")
-            elif raw.strip():
+            elif raw and not raw.isspace():
                 result = json.loads(raw)
             else:
                 result = None
@@ -105,7 +105,7 @@ def request(
         with exc:
             if challenge or not sensitive:
                 try:
-                    error = json.loads(exc.read(4096))
+                    error = json.loads(read_body(exc, 4096))
                     if isinstance(error, dict) and isinstance(error.get("error"), str):
                         detail = error["error"][:512]
                 except (ValueError, OSError, HTTPException):
@@ -134,18 +134,19 @@ class Semaphore:
                 api_token={"type": "str", "no_log": True}, session_cookie={"type": "str", "no_log": True}
             )
             kwargs["required_one_of"] = [["api_token", "session_cookie"]]
-        self.module = AnsibleModule(argument_spec=dict(spec, **options), supports_check_mode=True, **kwargs)
+        spec.update(options)
+        self.module = AnsibleModule(argument_spec=spec, supports_check_mode=True, **kwargs)
         self.params = self.module.params
         self.sensitive = sensitive
         try:
-            server_url(self.params)
+            self.base_url = server_url(self.params)
             if self.params["timeout"] <= 0:
                 raise ValueError("timeout must be positive.")
         except ValueError as exc:
             self.module.fail_json(msg=str(exc))
 
     def call(self, method, path, **kwargs):
-        return request(self.module, method, path, sensitive=self.sensitive, **kwargs)
+        return request(self.module, method, path, base_url=self.base_url, sensitive=self.sensitive, **kwargs)
 
     def fetch(self, path, expected, **kwargs):
         data, status, headers = self.call("GET", path, **kwargs)
@@ -158,9 +159,7 @@ class Semaphore:
 
     def records(self, path):
         """A missing or truncated response must never look like an empty collection."""
-        raw, status, headers = self.call("GET", path, text=True)
-        if status != 200 or headers.get("X-Has-Next", "false").lower() != "false":
-            self.module.fail_json(msg="Expected a complete resource list.", status=status)
+        raw, status, _ = self.call("GET", path, text=True, require_complete=True)
         try:
             rows = json.loads(raw)
         except (TypeError, ValueError):
@@ -177,13 +176,22 @@ class Semaphore:
             value is None or (isinstance(value, str) and not value.strip()) for value in match.values()
         ):
             self.module.fail_json(msg="Provide a non-empty resource identifier for the lookup.")
+        fields = tuple(match.items())
+        scope = tuple((k, self.params[k]) for k in parents)
         found = None
         for row in self.records(path):
-            if any(type(row.get(k)) is not type(v) for k, v in match.items()) or any(
-                row.get(k, self.params[k]) != self.params[k] for k in parents
-            ):
-                self.module.fail_json(msg="Unexpected resource identity or parent in list response.")
-            if not all(row[k] == v for k, v in match.items()):
+            # Validate every row, even after a match. A partial match is unsafe for writes.
+            matches = True
+            for key, expected in fields:
+                actual = row.get(key)
+                if type(actual) is not type(expected):
+                    self.module.fail_json(msg="Unexpected resource identity or parent in list response.")
+                if actual != expected:
+                    matches = False
+            for key, expected in scope:
+                if row.get(key, expected) != expected:
+                    self.module.fail_json(msg="Unexpected resource identity or parent in list response.")
+            if not matches:
                 continue
             if found is not None:
                 self.module.fail_json(
@@ -230,14 +238,14 @@ class Semaphore:
         self.module.exit_json(changed=False, status=status, **{key: data})
 
     def write(self, method, path, *, body=None, key=None, changed=True):
-        # Validate even in check mode. Do not return or log write payloads.
-        try:
-            endpoint_path(path, self.params)
-        except ValueError as exc:
-            self.module.fail_json(msg=str(exc))
-        if self.module.check_mode:
-            self.module.exit_json(changed=changed, check_mode=True, skipped_execution=True)
-        if not changed:
+        # request() validates the path for actual writes. Validate skipped writes here.
+        if self.module.check_mode or not changed:
+            try:
+                endpoint_path(path, self.params)
+            except ValueError as exc:
+                self.module.fail_json(msg=str(exc))
+            if self.module.check_mode:
+                self.module.exit_json(changed=changed, check_mode=True, skipped_execution=True)
             self.module.exit_json(changed=False, status=200)
         data, status, _ = self.call(method, path, body=body)
         if key == "registration" and (not isinstance(data, dict) or not data.get("registration_token")):
@@ -298,13 +306,12 @@ class Semaphore:
                     self.module.fail_json(msg="Omit id when creating a resource.")
                 if self.params["state"] == "present":
                     self.reuse_resource(path, identifier, key, incoming, fields, parent_ids, match_fields)
-                self.write("POST", path, key=key, body=dict(incoming, **identity))
+                incoming.update(identity)
+                self.write("POST", path, key=key, body=incoming)
             else:
                 current, status, _ = self.fetch(item, dict)
                 if status != 200 or any(current.get(k, v) != v for k, v in identity.items()):
                     self.module.fail_json(msg="Mismatched or incomplete resource response.", status=status)
-                # Never replay a server token or a masked storage credential.
-                payload = {name: current[name] for name in fields if name in current and name != "secret"}
                 if key == "runner" and isinstance(incoming.get("tags"), list):
                     tags = incoming["tags"]
                     existing_tags = current.get("tags") or []
@@ -313,11 +320,14 @@ class Semaphore:
                     if isinstance(existing_tags, list) and all(isinstance(tag, str) for tag in existing_tags):
                         if set(existing_tags) == set(tags):
                             incoming.pop("tags")
+                changed = any(current.get(name) != value for name, value in incoming.items())
+                method = self.params.get("update_method", "PUT")
+                if not changed or self.module.check_mode:
+                    return self.write(method, item, changed=changed)
+                # Never replay a server token or a masked storage credential.
+                payload = {name: current[name] for name in fields if name in current and name != "secret"}
                 payload.update(incoming)
                 payload.update(identity)
-                changed = any(current.get(name) != value for name, value in incoming.items())
-                self.write(
-                    self.params.get("update_method", "PUT"), item, key=key, body=payload, changed=changed
-                )
+                self.write(method, item, key=key, body=payload)
         else:
             self.module.fail_json(msg="Unsupported resource operation.")

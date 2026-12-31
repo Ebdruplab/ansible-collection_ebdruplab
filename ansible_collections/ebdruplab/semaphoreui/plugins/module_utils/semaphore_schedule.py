@@ -18,13 +18,18 @@ def schedule_payload(module, current=None):
     )
     existing = current or {}
     desired = module.params["schedule"]
-    data = {field: existing[field] for field in fields if field in existing}
-    data.update({field: desired[field] for field in fields if field in desired})
+    data = {}
+    for field in fields:
+        if field in desired:
+            data[field] = desired[field]
+        elif field in existing:
+            data[field] = existing[field]
     if desired.get("task_params"):
         task_params = existing.get("task_params") or {}
         if not isinstance(task_params, dict) or not isinstance(desired["task_params"], dict):
             module.fail_json(msg="Schedule task_params must be a dictionary.")
-        data["task_params"] = {**task_params, **desired["task_params"]}
+        if task_params:
+            data["task_params"] = {**task_params, **desired["task_params"]}
     if current is not None:
         data.update(project_id=module.params["project_id"], id=module.params["schedule_id"])
 

@@ -9,7 +9,8 @@
     project_id: "{{ current_project_id }}"
     sort: name
     order: asc
-  register: _tpl_list
+  register: _tpl_list_for_schedules
+  when: (project_deploy_config.schedules | default({}) | length) > 0
   tags:
     - project_deploy
     - schedules
@@ -17,13 +18,8 @@
 
 - name: "Build Map: templates_by_name"
   ansible.builtin.set_fact:
-    templates_by_name: >-
-      {{
-        dict(
-          (_tpl_list.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list.templates | default([])) | map(attribute='id') | list)
-        )
-      }}
+    templates_by_name: "{{ _tpl_list_for_schedules.templates | default([]) | items2dict(key_name='name', value_name='id') }}"
+  when: _tpl_list_for_schedules is not skipped
   tags:
     - project_deploy
     - schedules
@@ -78,7 +74,7 @@
   ansible.builtin.debug:
     msg:
       desired_schedules: "{{ _desired_schedules }}"
-      known_templates: "{{ templates_by_name }}"
+      known_templates: "{{ templates_by_name | default({}) }}"
       existing_schedules: "{{ schedules_by_name }}"
   tags:
     - project_deploy
@@ -179,6 +175,7 @@
     sort: name
     order: asc
   register: _sch_list_after
+  when: _desired_schedules | length > 0 or project_deploy_variable_delete | bool
   tags:
     - project_deploy
     - schedules
@@ -186,13 +183,9 @@
 
 - name: "Set Created Schedules Fact"
   ansible.builtin.set_fact:
-    created_schedules_by_name: >-
-      {{
-        dict(
-          (_sch_list_after.schedules | default([])) | map(attribute='name') | list
-          | zip((_sch_list_after.schedules | default([])))
-        )
-      }}
+    created_schedules_by_name: "{{ dict(_schedules | map(attribute='name') | zip(_schedules)) }}"
+  vars:
+    _schedules: "{{ (_sch_list if _sch_list_after is skipped else _sch_list_after).get('schedules', []) }}"
   tags:
     - project_deploy
     - schedules

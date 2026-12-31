@@ -11,7 +11,7 @@ import ssl
 from urllib.parse import urlsplit
 
 from ..module_utils.semaphore_api import get_auth_headers
-from ..module_utils.semaphore_endpoint import Semaphore, server_url
+from ..module_utils.semaphore_endpoint import Semaphore
 
 DOCUMENTATION = r'''
 ---
@@ -46,8 +46,9 @@ status:
   returned: always
 '''
 
-def probe(params):
-    url = urlsplit(server_url(params) + "/ws")
+def probe(api):
+    params = api.params
+    url = urlsplit(api.base_url + "/ws")
     kwargs = {"timeout": params["timeout"]}
     if url.scheme == "https":
         if not params["validate_certs"]:
@@ -85,7 +86,7 @@ def probe(params):
 def main():
     api = Semaphore({})
     try:
-        reachable, status = probe(api.params)
+        reachable, status = probe(api)
     except (OSError, HTTPException, ValueError) as exc:
         api.module.fail_json(msg=f"WebSocket handshake failed ({type(exc).__name__}).")
     api.module.exit_json(changed=False, reachable=reachable, status=status)

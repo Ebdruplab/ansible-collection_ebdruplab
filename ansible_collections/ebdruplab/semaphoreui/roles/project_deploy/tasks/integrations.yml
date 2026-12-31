@@ -42,6 +42,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _tpl_list_for_integrations
+  when: (project_deploy_config.integrations | default({}) | length) > 0
   tags:
     - project_deploy
     - integrations
@@ -50,12 +51,7 @@
 - name: "Build Map: templates_by_name_api"
   ansible.builtin.set_fact:
     templates_by_name_api: >-
-      {{
-        dict(
-          (_tpl_list_for_integrations.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list_for_integrations.templates | default([])) | map(attribute='id') | list)
-        )
-      }}
+      {{ _tpl_list_for_integrations.templates | default([]) | items2dict(key_name='name', value_name='id') }}
   tags:
     - project_deploy
     - integrations
@@ -222,6 +218,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _int_list_after
+  when: _desired_integrations | length > 0 or project_deploy_variable_delete | bool
   tags:
     - project_deploy
     - integrations
@@ -229,13 +226,9 @@
 
 - name: "Build Map: integrations_by_name_after"
   ansible.builtin.set_fact:
-    integrations_by_name_after: >-
-      {{
-        dict(
-          (_int_list_after.integrations | default([])) | map(attribute='name') | list
-          | zip((_int_list_after.integrations | default([])) | map(attribute='id') | list)
-        )
-      }}
+    integrations_by_name_after: "{{ dict(_integrations | map(attribute='name') | zip(_integrations | map(attribute='id'))) }}"
+  vars:
+    _integrations: "{{ (_int_list if _int_list_after is skipped else _int_list_after).get('integrations', []) }}"
   tags:
     - project_deploy
     - integrations
@@ -464,13 +457,9 @@
 
 - name: "Set Created Integrations Fact"
   ansible.builtin.set_fact:
-    created_integrations_by_name: >-
-      {{
-        dict(
-          (_int_list_after.integrations | default([])) | map(attribute='name') | list
-          | zip((_int_list_after.integrations | default([])))
-        )
-      }}
+    created_integrations_by_name: "{{ dict(_integrations | map(attribute='name') | zip(_integrations)) }}"
+  vars:
+    _integrations: "{{ (_int_list if _int_list_after is skipped else _int_list_after).get('integrations', []) }}"
   tags:
     - project_deploy
     - integrations

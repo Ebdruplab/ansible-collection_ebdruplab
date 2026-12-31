@@ -64,12 +64,12 @@ project_deploy_force_project_delete_timer: 5
 project_deploy_variable_delete: false
 ```
 
-What they do:
+Choose a unique project name when deploying a separate copy.
 
-- `project_deploy_force_project_update`: update an existing project with the same name
-- `project_deploy_force_project_delete`: delete and recreate the project
-- `project_deploy_force_project_creation`: create a new project even if one with the same name already exists
-- `project_deploy_variable_delete`: remove items in Semaphore that are not present in your YAML
+- `project_deploy_force_project_creation` calls `project_create` with its default `state: present`. It can update a matching project and fails on duplicate names.
+- `project_deploy_force_project_update` manages resources in the first project matching the name.
+- **`project_deploy_force_project_delete` deletes every matching project before creating a replacement.**
+- `project_deploy_variable_delete` can remove omitted project members, views, templates, schedules and integrations. It also reconciles configured environment variables.
 
 ## Basic Configuration
 

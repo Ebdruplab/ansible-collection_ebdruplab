@@ -113,6 +113,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _inv_list_after
+  when: _desired_inventories | length > 0
   tags:
     - project_deploy
     - inventories
@@ -120,7 +121,9 @@
 
 - name: "Set Created Inventories Fact"
   ansible.builtin.set_fact:
-    created_inventory_by_name: "{{ dict((_inv_list_after['inventories'] | default([])) | map(attribute='name') | zip((_inv_list_after['inventories'] | default([])))) }}"
+    created_inventory_by_name: "{{ dict(_inventories | map(attribute='name') | zip(_inventories)) }}"
+  vars:
+    _inventories: "{{ (_inv_list if _inv_list_after is skipped else _inv_list_after).get('inventories', []) }}"
   tags:
     - project_deploy
     - inventories
