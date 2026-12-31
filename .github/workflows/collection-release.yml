@@ -68,8 +68,6 @@ jobs:
       TAG: ${{ needs.validate.outputs.tag }}
       ARCHIVE: ${{ needs.validate.outputs.archive }}
       COLLECTION: ${{ needs.validate.outputs.collection }}
-    outputs:
-      sha256: ${{ steps.release.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,31 +91,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/github_release.py release
-
-  galaxy:
-    name: Publish the GitHub archive to Ansible Galaxy
-    needs: [validate, github_release]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: galaxy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: python -m pip install "ansible-core==$ANSIBLE_CORE"
-      - name: Download the published archive
+      # Environment rules apply to the triggering ref, regardless of checkout.ref.
+      # repository_dispatch starts a new run on the default branch.
+      - name: Queue Galaxy publication on the default branch
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.validate.outputs.tag }}
-          ARCHIVE: ${{ needs.validate.outputs.archive }}
-        run: gh release download "$TAG" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP"
-      - name: Verify the build and wait for Galaxy import
-        env:
-          ARCHIVE: ${{ needs.validate.outputs.archive }}
-          SHA256: ${{ needs.github_release.outputs.sha256 }}
-          GALAXY_TOKEN: ${{ secrets.GALAXY_TOKEN }}
-        run: python scripts/publish_galaxy.py "$RUNNER_TEMP/$ARCHIVE" "$SHA256"
+          SHA256: ${{ steps.release.outputs.sha256 }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" \
+            -f event_type=publish-ansible-galaxy \
+            -f "client_payload[tag]=$TAG" \
+            -f "client_payload[commit]=$RELEASE_SHA" \
+            -f "client_payload[sha256]=$SHA256"
+          echo "Review the [Galaxy publication for $TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/publish-galaxy.yml)." >> "$GITHUB_STEP_SUMMARY"
