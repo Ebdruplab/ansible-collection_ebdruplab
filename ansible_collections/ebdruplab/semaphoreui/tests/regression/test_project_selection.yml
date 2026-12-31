@@ -1,0 +1,31 @@
+---
+# Both projects exist, so the role can resolve each ID without contacting a server.
+- name: Select a different existing project on the second role invocation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    project_exists: true
+    project_deploy_force_project_update: true
+  tasks:
+    - name: Select the first project
+      ansible.builtin.include_role:
+        name: ebdruplab.semaphoreui.project_deploy
+        tasks_from: project.yml
+      vars:
+        matching_projects: [{id: 42, name: first}]
+
+    - name: Check the first selection
+      ansible.builtin.assert:
+        that: current_project_id | int == 42
+
+    - name: Select the second project
+      ansible.builtin.include_role:
+        name: ebdruplab.semaphoreui.project_deploy
+        tasks_from: project.yml
+      vars:
+        matching_projects: [{id: 43, name: second}]
+
+    - name: Check that the previous ID was replaced
+      ansible.builtin.assert:
+        that: current_project_id | int == 43

@@ -14,7 +14,7 @@ project_backup_sensitive_data_no_log: true
 # project_backup_semaphore_password: "changeme"
 # project_backup_semaphore_api_token: "KEY"
 
-# Target project selector (prefer id; name used if id unset/0)
+# A non-empty project name takes precedence over the ID.
 project_backup_project_name: ""
 project_backup_project_id: 0
 

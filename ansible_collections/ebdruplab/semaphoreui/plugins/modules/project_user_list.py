@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r"""
 ---
 module: project_user_list
@@ -84,58 +80,17 @@ status:
   returned: always
 """
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type="str", required=True),
-            port=dict(type="int", required=True),
-            project_id=dict(type="int", required=True),
-            sort=dict(type="str", required=False, default="name", choices=["name", "username", "email", "role"]),
-            order=dict(type="str", required=False, default="asc", choices=["asc", "desc"]),
-            session_cookie=dict(type="str", required=False, no_log=True),
-            api_token=dict(type="str", required=False, no_log=True),
-            validate_certs=dict(type="bool", default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+    module = read_module(
+        project_id=dict(type="int", required=True),
+        sort=dict(type="str", default="name", choices=["name", "username", "email", "role"]),
+        order=dict(type="str", default="asc", choices=["asc", "desc"]),
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    sort = module.params["sort"]
-    order = module.params["order"]
-    validate_certs = module.params["validate_certs"]
-
-    url = f"{host}:{port}/api/project/{project_id}/users?sort={sort}&order={order}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token"),
-    )
-    headers.setdefault("Accept", "application/json")
-
-    try:
-        body, status, _ = semaphore_get(
-            url=url,
-            headers=headers,
-            validate_certs=validate_certs,
-        )
-
-        if status != 200:
-            text = body.decode() if isinstance(body, (bytes, bytearray)) else str(body)
-            module.fail_json(msg=f"Failed to list users: HTTP {status} - {text}", status=status)
-
-        text = body.decode() if isinstance(body, (bytes, bytearray)) else body
-        try:
-            users = json.loads(text) if isinstance(text, str) and text else []
-        except Exception:
-            users = []
-
-        module.exit_json(changed=False, users=users, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    users = get_json(module, "/project/{project_id}/users", fallback=[])
+    module.exit_json(changed=False, users=users, status=200)
 
 
 if __name__ == "__main__":

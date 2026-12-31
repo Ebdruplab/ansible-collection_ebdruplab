@@ -3,9 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-
 DOCUMENTATION = r"""
 ---
 module: apps_list
@@ -70,33 +67,14 @@ apps:
       git_url: https://github.com/example/repo.git
 """
 
+from ..module_utils.semaphore_read import get_text, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
-    )
+    module = read_module()
+    apps = get_text(module, "/apps")
+    module.exit_json(changed=False, apps=apps)
 
-    host = module.params["host"]
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
 
-    url = f"{host}:{port}/api/apps"
-    headers = get_auth_headers(module.params["session_cookie"], module.params["api_token"])
-
-    response_body, status, _ = semaphore_get(url, headers=headers, validate_certs=validate_certs)
-
-    if status != 200:
-        module.fail_json(msg=f"Failed to get apps: HTTP {status} - {response_body}")
-
-    module.exit_json(changed=False, apps=response_body)
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

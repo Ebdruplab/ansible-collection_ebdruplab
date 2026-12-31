@@ -89,6 +89,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _key_list_after
+  when: _desired_keys | length > 0
   tags:
     - project_deploy
     - keys
@@ -96,13 +97,9 @@
 
 - name: "Set Created Keys Fact"
   ansible.builtin.set_fact:
-    created_keys_by_name: >-
-      {{
-        dict(
-          (_key_list_after['keys'] | default([])) | map(attribute='name') | list
-          | zip((_key_list_after['keys'] | default([])) | list)
-        )
-      }}
+    created_keys_by_name: "{{ dict(_keys | map(attribute='name') | zip(_keys)) }}"
+  vars:
+    _keys: "{{ (_key_list if _key_list_after is skipped else _key_list_after).get('keys', []) }}"
   tags:
     - project_deploy
     - keys

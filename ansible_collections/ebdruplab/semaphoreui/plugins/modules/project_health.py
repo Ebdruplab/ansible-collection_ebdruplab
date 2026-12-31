@@ -86,18 +86,24 @@ def dependencies(api, kind, item):
 
 def main():
     api = audit_client()
-    records = {kind: project_records(api, kind) for kind in (*NAMED, "integration", "schedule")}
+    # Discard unrelated data (inventory contents, repository details, etc.) after each read.
+    fields = {**LINKS, "template": (*LINKS["template"], "environment_id", "environment_ids")}
+    records = {
+        kind: project_records(api, kind, fields=fields.get(kind, ()))
+        for kind in (*NAMED, "integration", "schedule")
+    }
     counts = {kind: len(items) for kind, items in records.items()}
     unresolved = []
     for kind in LINKS:
-        for identifier, item in sorted(records[kind].items()):
+        findings = []
+        for identifier, item in records[kind].items():
             for field, target, ref in dependencies(api, kind, item):
                 if ref is None:
                     continue
                 if type(ref) is not int or ref < 0:
                     api.module.fail_json(msg=f"Unexpected {field} in the {kind} list.")
                 if ref and ref not in records[target]:
-                    unresolved.append(
+                    findings.append(
                         {
                             "resource": kind,
                             "resource_id": identifier,
@@ -106,6 +112,8 @@ def main():
                             "target_id": ref,
                         }
                     )
+        findings.sort(key=lambda finding: finding["resource_id"])
+        unresolved.extend(findings)
     api.module.exit_json(changed=False, healthy=not unresolved, counts=counts, unresolved=unresolved)
 
 

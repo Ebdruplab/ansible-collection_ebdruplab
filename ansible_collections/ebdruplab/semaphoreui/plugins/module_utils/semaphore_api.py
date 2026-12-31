@@ -1,11 +1,18 @@
-# plugins/module_utils/semaphore_api.py
+# SPDX-License-Identifier: MIT
+"""HTTP transport and shared helpers for Semaphore modules."""
 
-import ssl
-import urllib.request
-import urllib.error
+import gzip
 import json
+import ssl
+import urllib.error
+import urllib.request
+import zlib
+from urllib.parse import urlsplit
 
 __all__ = [
+    "encode_json",
+    "read_body",
+    "server_url",
     "semaphore_get",
     "semaphore_post",
     "semaphore_put",
@@ -19,76 +26,87 @@ __all__ = [
 ]
 
 
+def server_url(params):
+    host = urlsplit(params["host"])
+    port = params["port"]
+    if (
+        host.scheme not in ("http", "https")
+        or not host.hostname
+        or host.username is not None
+        or host.port is not None
+        or host.query
+        or host.fragment
+        or not 1 <= port <= 65535
+    ):
+        raise ValueError("Supply host as http(s)://hostname and port separately.")
+    return f"{host.scheme}://{host.netloc}:{port}{host.path.rstrip('/')}/api"
+
+
 def semaphore_get(url, validate_certs=True, headers=None):
-    return semaphore_request("GET", url, headers=headers, validate_certs=validate_certs)[0:3]
+    return semaphore_request("GET", url, headers=headers, validate_certs=validate_certs)
 
 
 def semaphore_post(url, body=None, headers=None, validate_certs=True):
-    return semaphore_request("POST", url, body=body, headers=headers, validate_certs=validate_certs)[0:3]
+    return semaphore_request("POST", url, body=body, headers=headers, validate_certs=validate_certs)
 
 
 def semaphore_delete(url, headers=None, validate_certs=True):
-    return semaphore_request("DELETE", url, headers=headers, validate_certs=validate_certs)[0:3]
+    return semaphore_request("DELETE", url, headers=headers, validate_certs=validate_certs)
+
 
 def semaphore_put(url, body=None, headers=None, validate_certs=True):
-    return semaphore_request("PUT", url, body=body, headers=headers, validate_certs=validate_certs)[0:3]
+    return semaphore_request("PUT", url, body=body, headers=headers, validate_certs=validate_certs)
+
+
+def encode_json(body):
+    """Serialize a JSON request once, without formatting whitespace."""
+    return json.dumps(body, separators=(",", ":")).encode("utf-8")
+
+
+def read_body(response, limit=None):
+    """Decode after HTTP transfer framing, including chunked gzip responses."""
+    if response.headers.get("Content-Encoding", "").lower() == "gzip":
+        try:
+            with gzip.GzipFile(fileobj=response, mode="rb") as stream:
+                return stream.read() if limit is None else stream.read(limit)
+        except (EOFError, zlib.error) as exc:
+            raise OSError("Invalid gzip response from Semaphore.") from exc
+    return response.read() if limit is None else response.read(limit)
+
 
 def semaphore_request(method, url, body=None, headers=None, validate_certs=True):
-    """
-    Generic HTTP request for interacting with Semaphore API.
-    Returns (response_body_str, status_code, set_cookie_header)
-    """
-    context = None
-    if url.startswith("https") and not validate_certs:
-        context = ssl._create_unverified_context()
+    """Return the response text, status and Set-Cookie, raising on HTTP errors."""
+    return _request(method, url, body, headers, validate_certs, allow_status=False)
 
-    if body is not None and isinstance(body, dict):
-        body = json.dumps(body).encode("utf-8")
 
+def semaphore_request_allow_status(method, url, body=None, headers=None, validate_certs=True, *, read_status=None):
+    """Return text, status and Set-Cookie. Optionally skip bodies for all but one status."""
+    return _request(method, url, body, headers, validate_certs, allow_status=True, read_status=read_status)
+
+
+def _request(method, url, body, headers, validate_certs, *, allow_status, read_status=None):
+    if isinstance(body, dict):
+        body = encode_json(body)
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
+    if method == "GET" and not req.has_header("Accept-encoding"):
+        req.add_header("Accept-Encoding", "gzip")
 
-    try:
-        with urllib.request.urlopen(req, context=context) if context else urllib.request.urlopen(req) as response:
-            return (
-                response.read().decode().strip(),
-                response.getcode(),
-                response.getheader("Set-Cookie")
-            )
-    except urllib.error.HTTPError as e:
-        raise ConnectionError(f"{method} failed with status {e.code}: {e.read().decode()}")
-    except urllib.error.URLError as e:
-        raise ConnectionError(f"Failed to connect to {url}: {e}")
-
-
-def semaphore_request_allow_status(method, url, body=None, headers=None, validate_certs=True):
-    """
-    HTTP request helper that preserves HTTP status codes instead of raising on
-    HTTPError. Returns (response_body_str, status_code, set_cookie_header).
-    """
-    context = None
+    options = {}
     if url.startswith("https") and not validate_certs:
-        context = ssl._create_unverified_context()
-
-    if body is not None and isinstance(body, dict):
-        body = json.dumps(body).encode("utf-8")
-
-    req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
-
+        options["context"] = ssl._create_unverified_context()
     try:
-        with urllib.request.urlopen(req, context=context) if context else urllib.request.urlopen(req) as response:
-            return (
-                response.read().decode().strip(),
-                response.getcode(),
-                response.getheader("Set-Cookie")
-            )
-    except urllib.error.HTTPError as e:
-        return (
-            e.read().decode(),
-            e.code,
-            e.headers.get("Set-Cookie"),
-        )
-    except urllib.error.URLError as e:
-        raise ConnectionError(f"Failed to connect to {url}: {e}")
+        with urllib.request.urlopen(req, **options) as response:
+            status = response.getcode()
+            text = read_body(response).decode().strip() if read_status in (None, status) else ""
+            return text, status, response.getheader("Set-Cookie")
+    except urllib.error.HTTPError as exc:
+        with exc:
+            text = read_body(exc).decode() if read_status in (None, exc.code) else ""
+            if allow_status:
+                return text, exc.code, exc.headers.get("Set-Cookie")
+            raise ConnectionError(f"{method} failed with status {exc.code}: {text}") from exc
+    except urllib.error.URLError as exc:
+        raise ConnectionError(f"Failed to connect to {url}: {exc}") from exc
 
 
 _CHECK_MODE_REDACT_KEYS = {
@@ -151,7 +169,7 @@ def semaphore_get_json(url, headers=None, validate_certs=True):
     if isinstance(body, str) and body:
         try:
             parsed = json.loads(body)
-        except Exception:
+        except ValueError:
             parsed = None
     elif body not in ("", None):
         parsed = body

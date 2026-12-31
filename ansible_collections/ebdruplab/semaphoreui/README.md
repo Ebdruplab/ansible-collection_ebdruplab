@@ -4,6 +4,10 @@ This Ansible collection provides modules for automating the management of [Semap
 
 ---
 
+**Upgrading from 4.x?** Follow the [migration guide](MIGRATION_4_TO_5.md)
+and [check a project for duplicate names](examples/migration_4_to_5.yml)
+before running your existing playbooks with 5.2.0.
+
 ## Requirements
 
 - Ansible Core 2.16 or later
@@ -196,6 +200,11 @@ writers since Semaphore does not enforce unique names.
     state: present
   register: deployment_view
 ```
+
+The [migration check](examples/migration_4_to_5.yml) scans the six standard
+resource types by default. Starting with 5.2.0, pass
+`-e '{"semaphore_resources":["integration","schedule"]}'` to check just
+integration and schedule names, including inactive schedules.
 
 ### Managing shared and project resources
 

@@ -1,0 +1,53 @@
+---
+# Read-only checks for one project. See ../MIGRATION_4_TO_5.md.
+- name: Check a Semaphore project before migrating to collection 5.2
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    semaphore_host: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_HOST') }}"
+    semaphore_port: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_PORT') }}"
+    semaphore_token: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_API_TOKEN') }}"
+    check_websocket: false
+  module_defaults:
+    group/ebdruplab.semaphoreui.api:
+      host: "{{ semaphore_host }}"
+      port: "{{ semaphore_port | int }}"
+      api_token: "{{ semaphore_token }}"
+  tasks:
+    - name: Require an explicit server, API token and project ID
+      ansible.builtin.assert:
+        that:
+          - semaphore_host | length > 0
+          - semaphore_port | string is match('^[0-9]+$')
+          - 1 <= semaphore_port | int <= 65535
+          - semaphore_token | trim | length > 0
+          - semaphore_project_id | default('') | string is match('^[1-9][0-9]*$')
+        fail_msg: >-
+          Set SEMAPHORE_HOST, SEMAPHORE_PORT and SEMAPHORE_API_TOKEN.
+          Pass a positive project ID with -e semaphore_project_id=42.
+
+    - name: Check for ambiguous names using the same credentials as the playbook
+      ebdruplab.semaphoreui.project_resource_duplicates:
+        project_id: "{{ semaphore_project_id | int }}"
+        resources: "{{ semaphore_resources | default(omit) }}"
+        include_names: false
+      register: name_check
+
+    - name: Verify the authenticated upgrade when the project uses WebSockets
+      ebdruplab.semaphoreui.websocket_status:
+      register: websocket
+      when: check_websocket | bool
+
+    - name: Report only conflicting IDs and the optional handshake result
+      ansible.builtin.assert:
+        that:
+          - not name_check.has_duplicates
+          - websocket is skipped or websocket.reachable
+        fail_msg: >-
+          Duplicate groups = {{ name_check.duplicates }}.
+          WebSocket status = {{ websocket.status | default('skipped') }}.
+          Resolve ambiguous names or use IDs. A successful WebSocket upgrade returns 101.
+        success_msg: >-
+          No duplicate names detected in the selected resources of project {{ semaphore_project_id }}.
+          WebSocket status = {{ websocket.status | default('skipped') }}.

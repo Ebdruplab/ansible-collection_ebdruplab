@@ -1,6 +1,34 @@
 Changelog
 =========
 
+Version 5.2.0
+-------------
+
+- Request gzip compression for API reads and send more compact JSON for
+  writes. Webhook payloads keep their original byte format for signatures.
+- Share URL validation, query encoding and response handling across read
+  modules. These reads now support a server path prefix and omit response
+  bodies from HTTP errors.
+- Reduce memory use in project audits and skip sorting unrelated records.
+  Audits reject ambiguous pagination headers before reporting results.
+- Avoid redundant template updates and retries, and skip polling when
+  Semaphore already returned a completed task.
+- Add a 4.x migration guide and a read-only playbook to check for duplicate
+  names and optionally test the WebSocket connection. The duplicate audit
+  now accepts ``integration`` and ``schedule`` as opt-in resource types.
+- Reject partial lookup responses before reading their bodies. Limit poll
+  request timeouts to the remaining wait and release earlier responses
+  before sleeping.
+- Summarize task and workflow history in one pass and keep only the samples
+  needed for exact duration statistics.
+- Reuse deployment lists for empty sections when no pruning is possible.
+  Build template lookup maps once per list and skip unused user lookups.
+  Membership tasks now accept an API token without a session cookie.
+- Resolve the project ID on every deployment so a second invocation in
+  the same play cannot reuse the previous project's ID when updating.
+- Skip project listing for ID-only backups. A forced ID that conflicts
+  with the project selected by name now fails before fetching its data.
+
 Version 5.1.0
 -------------
 

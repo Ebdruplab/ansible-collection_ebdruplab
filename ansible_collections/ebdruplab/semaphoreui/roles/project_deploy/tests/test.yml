@@ -200,6 +200,42 @@
           register: project_deploy_test_check_mode_login_result
           no_log: "{{ project_deploy_sensitive_data_no_log | default(true) | bool }}"
 
+        - name: "Read existing resources with no desired changes or pruning"
+          ansible.builtin.include_role:
+            name: ebdruplab.semaphoreui.project_deploy
+            tasks_from: "{{ section }}"
+            apply:
+              check_mode: true
+          loop: [keys, repositories, views, inventories, environments, templates, schedules, integrations]
+          loop_control:
+            loop_var: section
+          vars:
+            login_result: "{{ project_deploy_test_check_mode_login_result }}"
+            current_project_id: "{{ project_deploy_snapshot_after_apply.project_id }}"
+            project_deploy_variable_delete: false
+            project_deploy_config: {}
+
+        - name: "Verify skipped refreshes still publish the existing resource maps"
+          ansible.builtin.assert:
+            that:
+              - _key_list_after is skipped and _repo_list_after is skipped
+              - _view_list_after is skipped and _inv_list_after is skipped
+              - _env_list_after is skipped and _tpl_list_after is skipped
+              - _sch_list_after is skipped and _int_list_after is skipped
+              - _tpl_list_for_schedules is skipped and _tpl_list_for_integrations is skipped
+              - templates_by_name.keys() | sort == snapshot.templates | map(attribute='name') | sort
+              - created_keys_by_name.keys() | sort == snapshot['keys'] | map(attribute='name') | sort
+              - created_repos_by_name.keys() | sort == snapshot.repositories | map(attribute='name') | sort
+              - created_project_view_by_title.keys() | sort == snapshot.views | map(attribute='title') | sort
+              - created_inventory_by_name.keys() | sort == snapshot.inventories | map(attribute='name') | sort
+              - created_environments_by_name.keys() | sort == snapshot.environments | map(attribute='name') | sort
+              - created_templates_by_name.keys() | sort == snapshot.templates | map(attribute='name') | sort
+              - created_schedules_by_name.keys() | sort == snapshot.schedules | map(attribute='name') | sort
+              - created_integrations_by_name.keys() | sort == snapshot.integrations | map(attribute='name') | sort
+              - integrations_by_name_after.values() | sort == snapshot.integrations | map(attribute='id') | sort
+          vars:
+            snapshot: "{{ project_deploy_snapshot_after_apply }}"
+
         - name: "Preview a project update"
           ebdruplab.semaphoreui.project_update:
             host: "{{ project_deploy_semaphore_host }}"

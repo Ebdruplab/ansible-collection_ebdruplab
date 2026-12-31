@@ -4,7 +4,7 @@
 import json
 
 from .semaphore_endpoint import Semaphore
-from .semaphore_resources import canonical_json, create_api, create_if_missing
+from .semaphore_resources import create_api, create_if_missing, equal_json
 
 INTEGRATIONS = "/project/{project_id}/integrations"
 AUTH = {
@@ -31,16 +31,17 @@ def supplied(values):
 
 
 def comparable_integration(payload):
-    """Match absent or null targets and compare template variables by JSON content."""
+    """Normalize defaults and separate the environment for lazy JSON comparison."""
     fields = supplied(payload)
+    environment = None
     fields.setdefault("auth_method", "")
     if fields.get("workflow_id"):
         fields.pop("task_params", None)
     elif isinstance(fields.get("task_params", {}), dict):
         task = {"diff": False, "dry_run": False, **fields.get("task_params", {})}
-        task["environment"] = canonical_json(task.get("environment"))
+        environment = task.pop("environment", None)
         fields["task_params"] = task
-    return fields
+    return fields, environment
 
 
 def update(api, path, key, identifier, parent, fields, desired):
@@ -49,13 +50,14 @@ def update(api, path, key, identifier, parent, fields, desired):
     if status != 200 or not current.get("name") or any(current.get(k, v) != v for k, v in identity.items()):
         api.module.fail_json(msg="Unexpected resource identity in the update response.")
     payload = {k: current[k] for k in fields if k in current}
-    before = payload.copy()
     if key == "integration":
+        before, old_env = comparable_integration(payload)
         integration_fields(api, payload, desired, create=False)
-        changed = comparable_integration(payload) != comparable_integration(before)
+        after, new_env = comparable_integration(payload)
+        changed = before != after or not equal_json(old_env, new_env)
     else:
+        changed = any(payload.get(k) != v for k, v in desired.items())
         payload.update(desired)
-        changed = payload != before
     if not changed:
         api.module.exit_json(changed=False, status=status, **{key: current})
     if api.module.check_mode:

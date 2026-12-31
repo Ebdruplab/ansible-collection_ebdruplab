@@ -8,16 +8,16 @@ project_deploy_debug: false
 # No log sensitive data
 project_deploy_sensitive_data_no_log: true
 
-# Will force create a new project creating a new id (projects can be named the same)
+# Run project_create even if the name exists. It can update a single match.
 project_deploy_force_project_creation: false
 
-# Will find the project named xyz and just recreate everything
+# Manage resources in the first matching project.
 project_deploy_force_project_update: false
 
-# Delete variables not present in our YAML (env.extra_variables/env/env.json)
+# Prune omitted members and resources and reconcile configured environment variables.
 project_deploy_variable_delete: false
 
-# If set to true it will delete a project named the given name
+# Delete every project with the given name before recreating it.
 project_deploy_force_project_delete: false
 # A timer for what to wait before deleting the project so a user can interrupt the play
 project_deploy_force_project_delete_timer: 5

@@ -1,6 +1,6 @@
 # Semaphore UI API coverage
 
-The 5.1.0 collection has **176 modules** covering **269 of 269 HTTP operations**
+The 5.2.0 collection has **176 modules** covering **269 of 269 HTTP operations**
 under `/api` in Semaphore UI v2.20.26. The [module list](../README.md#included-modules)
 groups them by area.
 

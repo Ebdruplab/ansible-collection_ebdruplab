@@ -144,9 +144,17 @@
           - "'mysecret' not in project_backup_test_generated_file_text"
           - "'changeme' not in project_backup_test_generated_file_text"
 
-    - name: "Run project_backup role a second time"
+    - name: "Repeat the backup using the ID resolved on the first run"
       ansible.builtin.include_role:
         name: ebdruplab.semaphoreui.project_backup
+      vars:
+        project_backup_project_name: ""
+
+    - name: "Verify the ID-only backup skipped the project list"
+      ansible.builtin.assert:
+        that:
+          - _projects is skipped
+          - _project_meta.project.id | int == project_backup_project_id | int
 
     - name: "Read generated backup file after the second run"
       ansible.builtin.slurp:

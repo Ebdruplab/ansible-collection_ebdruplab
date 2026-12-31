@@ -67,7 +67,7 @@ def main():
 
     try:
         response_body, status, _ = semaphore_get(url, validate_certs=validate_certs)
-        if status != 200 or response_body.strip().lower() != "pong":
+        if status != 200 or response_body.lower() != "pong":
             module.fail_json(msg=f"Unexpected response: {response_body} (status {status})")
         module.exit_json(changed=False, result=response_body)
     except Exception as e:

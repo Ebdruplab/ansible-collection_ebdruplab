@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r'''
 ---
 module: project_repository_list
@@ -74,63 +70,18 @@ repositories:
   elements: dict
 '''
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            project_id=dict(type='int', required=True),
-            sort=dict(type='str', required=False, choices=["name", "git_url"]),
-            order=dict(type='str', required=False, choices=["asc", "desc"]),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True,
+    module = read_module(
+        project_id=dict(type="int", required=True),
+        sort=dict(type="str", choices=["name", "git_url"]),
+        order=dict(type="str", choices=["asc", "desc"]),
     )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    project_id = module.params["project_id"]
-    sort = module.params.get("sort")
-    order = module.params.get("order")
-    validate_certs = module.params["validate_certs"]
-
-    # Construct query string
-    query = []
-    if sort:
-        query.append(f"sort={sort}")
-    if order:
-        query.append(f"order={order}")
-    query_string = f"?{'&'.join(query)}" if query else ""
-
-    url = f"{host}:{port}/api/project/{project_id}/repositories{query_string}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get("session_cookie"),
-        api_token=module.params.get("api_token")
-    )
-    headers["Content-Type"] = "application/json"
-
-    try:
-        response_body, status, _ = semaphore_get(
-            url=url,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status != 200:
-            error = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
-            module.fail_json(msg=f"GET failed with status {status}: {error}", status=status)
-
-        repositories = json.loads(response_body) if response_body else []
-        module.exit_json(changed=False, repositories=repositories)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    repositories = get_json(module, "/project/{project_id}/repositories", empty_list=True)
+    module.exit_json(changed=False, repositories=repositories)
 
 
 if __name__ == "__main__":
     main()
-

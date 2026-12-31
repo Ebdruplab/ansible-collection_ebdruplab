@@ -68,6 +68,8 @@ next_after_id:
   returned: success
 """
 
+from heapq import nsmallest
+
 from ..module_utils.semaphore_audit import (
     PROJECT,
     ROUTES,
@@ -92,7 +94,9 @@ def main():
     kind, limit, cursor = (api.params[key] for key in ("resource", "limit", "after_id"))
     if not 1 <= limit <= 100 or cursor < 0:
         api.module.fail_json(msg="Supply a limit from 1 to 100 and a non-negative after_id.")
-    pending = sorted(identifier for identifier in project_records(api, kind) if identifier > cursor)
+    # Keep one extra ID for has_more without sorting the entire project.
+    candidates = (identifier for identifier in project_records(api, kind, fields=()) if identifier > cursor)
+    pending = nsmallest(limit + 1, candidates)
     checked = pending[:limit]
     unused = []
     for identifier in checked:

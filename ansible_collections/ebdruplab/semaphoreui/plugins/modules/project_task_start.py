@@ -115,16 +115,14 @@ def main():
     url = f"{host}:{port}/api/project/{project_id}/tasks"
 
     headers = get_auth_headers(session_cookie=session_cookie, api_token=api_token)
-    headers["Content-Type"] = "application/json"
 
     try:
-        payload = json.dumps(task).encode("utf-8")
         if module.check_mode:
             exit_check_mode(module, planned={"project_id": project_id, "template_id": task.get("template_id")})
 
         response_body, status, _ = semaphore_post(
             url,
-            body=payload,
+            body=task,
             headers=headers,
             validate_certs=validate_certs
         )
@@ -133,7 +131,7 @@ def main():
             decoded = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
             module.fail_json(msg=f"Failed to start task: HTTP {status} - {decoded}", status=status)
 
-        result = json.loads(response_body.decode()) if isinstance(response_body, bytes) else json.loads(response_body)
+        result = json.loads(response_body)
         module.exit_json(changed=True, task=result)
 
     except Exception as e:

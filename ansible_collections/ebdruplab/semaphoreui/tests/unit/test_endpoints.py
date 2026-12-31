@@ -38,6 +38,9 @@ class Response(io.BytesIO):
     def getcode(self):
         return self.status
 
+    def getheader(self, name):
+        return self.headers.get(name)
+
 
 def invoke(name, params, responses=(), check=False):
     """Use Ansible's argument validation and intercept only I/O and process exit."""

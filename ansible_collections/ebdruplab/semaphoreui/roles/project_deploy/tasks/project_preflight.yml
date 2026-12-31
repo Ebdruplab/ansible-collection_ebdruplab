@@ -46,12 +46,15 @@
     - project
     - fail
 
-- name: "Already exists — will create a new one with same name"
+- name: "Explain how project creation handles an existing name"
   ansible.builtin.debug:
-    msg: "A project named '{{ project_deploy_config.project.name }}' already exists; you chose to create a new one."
+    msg: >-
+      A project named '{{ project_deploy_config.project.name }}' already exists.
+      With state=present, project_create can update one match and fails on multiple matches.
   when:
     - project_exists
-    - (project_deploy_force_project_creation | bool)
+    - project_deploy_force_project_creation | bool
+    - not (project_deploy_force_project_delete | bool)
   tags:
     - project_deploy
     - project

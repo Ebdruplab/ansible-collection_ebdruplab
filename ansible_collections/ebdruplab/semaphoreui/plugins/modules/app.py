@@ -93,8 +93,10 @@ def main():
         api.write("POST", path, body=p["app"])
     else:
         current, _, _ = api.fetch(path, dict)
-        desired = dict(current, **p["app"])
-        api.write("PUT", path, body=desired, changed=desired != current)
+        changed = any(key not in current or current[key] != value for key, value in p["app"].items())
+        if changed:
+            current.update(p["app"])
+        api.write("PUT", path, body=current, changed=changed)
 
 
 if __name__ == "__main__":

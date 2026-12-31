@@ -48,15 +48,10 @@ conflicts:
   returned: success
 """
 
-from ..module_utils.semaphore_audit import audit_client, project_records
+from ..module_utils.semaphore_audit import audit_client, duplicate_groups, project_records
 
 
-def main():
-    api = audit_client(template_id={"type": "int"})
-    selected = api.params["template_id"]
-    if selected is not None and selected <= 0:
-        api.module.fail_json(msg="Supply a positive template ID.")
-    groups = {}
+def active_triggers(api, selected):
     for identifier, item in project_records(api, "schedule").items():
         if not isinstance(item.get("active"), bool):
             api.module.fail_json(msg="Expected a boolean schedule active flag.")
@@ -73,11 +68,17 @@ def main():
         trigger = item.get("cron_format" if kind == "cron" else "run_at")
         if not isinstance(trigger, str) or not trigger.strip():
             api.module.fail_json(msg="Missing trigger for an active schedule.")
-        groups.setdefault((target, kind, " ".join(trigger.split())), []).append(identifier)
+        yield (target, kind, " ".join(trigger.split())), identifier
+
+
+def main():
+    api = audit_client(template_id={"type": "int"})
+    selected = api.params["template_id"]
+    if selected is not None and selected <= 0:
+        api.module.fail_json(msg="Supply a positive template ID.")
     conflicts = [
         {"template_id": target, "trigger_type": kind, "schedule_ids": sorted(ids)}
-        for (target, kind, _), ids in sorted(groups.items())
-        if len(ids) > 1
+        for (target, kind, _), ids in duplicate_groups(active_triggers(api, selected))
     ]
     api.module.exit_json(changed=False, has_conflicts=bool(conflicts), conflicts=conflicts)
 

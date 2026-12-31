@@ -65,7 +65,7 @@ failed_run_ids:
 from ..module_utils.semaphore_reports import (
     FINISHED_RUN,
     RUNS,
-    summarize,
+    ExecutionSummary,
     valid_id,
     validate_record,
     workflow_api,
@@ -78,17 +78,24 @@ def main():
     if revision is not None and not valid_id(revision):
         api.module.fail_json(msg="revision_id must be positive.")
     runs, status, _ = api.fetch(RUNS, list)
-    selected = []
+    summary = ExecutionSummary(FINISHED_RUN)
+    approvals = []
+    failures = []
     for run in runs:
         validate_record(api, run, workflow=True)
-        if revision is None or (valid_id(run.get("revision_id")) and run["revision_id"] == revision):
-            selected.append(run)
+        if revision is not None and (not valid_id(run.get("revision_id")) or run["revision_id"] != revision):
+            continue
+        summary.add(run)
+        if run["status"] == "approval":
+            approvals.append(run["id"])
+        elif run["status"] == "failed":
+            failures.append(run["id"])
     api.module.exit_json(
         changed=False,
         status=status,
-        summary=summarize(selected, FINISHED_RUN),
-        approval_run_ids=[r["id"] for r in selected if r["status"] == "approval"],
-        failed_run_ids=[r["id"] for r in selected if r["status"] == "failed"],
+        summary=summary.facts(),
+        approval_run_ids=approvals,
+        failed_run_ids=failures,
     )
 
 

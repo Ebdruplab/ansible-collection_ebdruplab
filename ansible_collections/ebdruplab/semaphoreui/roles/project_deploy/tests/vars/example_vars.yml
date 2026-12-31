@@ -13,10 +13,10 @@ project_deploy_semaphore_password: "{{ vault_semaphore_password | default('chang
 # Safety flags used by the role’s pre-checks
 project_deploy_debug: true
 project_deploy_sensitive_data_no_log: false
-# Forces a new project with the same name to be created
+# Run project_create even if the name exists. It can update a single match.
 project_deploy_force_project_creation: false
 project_deploy_force_project_update: true
-# Delete variables not present in our YAML (env.extra_variables/env/env.json)
+# Prune omitted members and resources and reconcile configured environment variables.
 project_deploy_variable_delete: false
 
 project_deploy_force_project_delete: false

@@ -104,6 +104,7 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _env_list_after
+  when: _desired_environments | length > 0
   tags:
     - project_deploy
     - environments
@@ -111,7 +112,9 @@
 
 - name: "Set Created Environments Fact"
   ansible.builtin.set_fact:
-    created_environments_by_name: "{{ dict((_env_list_after['environments'] | default([])) | map(attribute='name') | zip((_env_list_after['environments'] | default([])))) }}"
+    created_environments_by_name: "{{ dict(_environments | map(attribute='name') | zip(_environments)) }}"
+  vars:
+    _environments: "{{ (_env_list if _env_list_after is skipped else _env_list_after).get('environments', []) }}"
   tags:
     - project_deploy
     - environments

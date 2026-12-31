@@ -100,15 +100,12 @@
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
   register: _view_list_after
+  when: _desired_views | length > 0 or project_deploy_variable_delete | bool
   tags: [project_deploy, views, list]
 
 - name: "Set Created Project Views Fact"
   ansible.builtin.set_fact:
-    created_project_view_by_title: >-
-      {{
-        dict(
-          (_view_list_after.views | default([])) | map(attribute='title') | list
-          | zip((_view_list_after.views | default([])))
-        )
-      }}
+    created_project_view_by_title: "{{ dict(_views | map(attribute='title') | zip(_views)) }}"
+  vars:
+    _views: "{{ (_view_list if _view_list_after is skipped else _view_list_after).get('views', []) }}"
   tags: [project_deploy, views, facts]

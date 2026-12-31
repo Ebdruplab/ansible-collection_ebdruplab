@@ -32,20 +32,10 @@
 
 - name: "Build Maps: templates_by_name and templates_by_name_full"
   ansible.builtin.set_fact:
-    templates_by_name: >-
-      {{
-        dict(
-          (_tpl_list.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list.templates | default([])) | map(attribute='id') | list)
-        )
-      }}
-    templates_by_name_full: >-
-      {{
-        dict(
-          (_tpl_list.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list.templates | default([])) | list)
-        )
-      }}
+    templates_by_name: "{{ _templates | items2dict(key_name='name', value_name='id') }}"
+    templates_by_name_full: "{{ dict(_templates | map(attribute='name') | zip(_templates)) }}"
+  vars:
+    _templates: "{{ _tpl_list.templates | default([]) }}"
   tags:
     - project_deploy
     - templates
@@ -54,7 +44,6 @@
 - name: "Compute Desired Templates List"
   ansible.builtin.set_fact:
     _desired_templates: "{{ project_deploy_config.templates | default({}) | dict2items | map(attribute='value') | list }}"
-    _existing_template_names_before: "{{ templates_by_name.keys() | list }}"
   tags:
     - project_deploy
     - templates
@@ -219,7 +208,7 @@
       {%- elif vault.vault_key_name is defined and vault.vault_key_name in (created_keys_by_name | default({})) -%}
       {%- set _ = entry.update({'vault_key_id': (created_keys_by_name[vault.vault_key_name].id | int)}) -%}
       {%- endif -%}
-      {%- set ns.items = ns.items + [entry] -%}
+      {%- set _ = ns.items.append(entry) -%}
       {%- endfor -%}
       {{ ns.items if (ns.items | length) > 0 else omit }}
   tags:
@@ -348,7 +337,7 @@
       {%- elif vault.vault_key_name is defined and vault.vault_key_name in (created_keys_by_name | default({})) -%}
       {%- set _ = entry.update({'vault_key_id': (created_keys_by_name[vault.vault_key_name].id | int)}) -%}
       {%- endif -%}
-      {%- set ns.items = ns.items + [entry] -%}
+      {%- set _ = ns.items.append(entry) -%}
       {%- endfor -%}
       {{ ns.items if (ns.items | length) > 0 else omit }}
   tags:
@@ -391,10 +380,22 @@
     sort: name
     order: asc
   register: _tpl_list_after
+  when: _desired_templates | length > 0 or project_deploy_variable_delete | bool
   tags:
     - project_deploy
     - templates
     - list
+
+- name: "Set Created Templates Facts"
+  ansible.builtin.set_fact:
+    created_templates_by_name: "{{ dict(_templates | map(attribute='name') | zip(_templates)) }}"
+    templates_by_name: "{{ _templates | items2dict(key_name='name', value_name='id') }}"
+  vars:
+    _templates: "{{ (_tpl_list if _tpl_list_after is skipped else _tpl_list_after).get('templates', []) }}"
+  tags:
+    - project_deploy
+    - templates
+    - facts
 
 - name: "Reconcile Freshly Created Templates With Full Desired Payload"
   ebdruplab.semaphoreui.project_template_update:
@@ -403,7 +404,7 @@
     api_token: "{{ project_deploy_semaphore_api_token | default(omit) }}"
     session_cookie: "{{ login_result.session_cookie | default(omit) }}"
     project_id: "{{ current_project_id }}"
-    template_id: "{{ _templates_after_by_name[item.name].id | int }}"
+    template_id: "{{ templates_by_name[item.name] | int }}"
     template:
       name: "{{ item.name }}"
       app: "{{ item.app | default('ansible') }}"
@@ -474,13 +475,6 @@
       survey_vars: "{{ item.survey_vars | default(omit) }}"
       vaults: "{{ _resolved_template_vaults | default(omit) }}"
   vars:
-    _templates_after_by_name: >-
-      {{
-        dict(
-          (_tpl_list_after.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list_after.templates | default([])) | list)
-        )
-      }}
     _resolved_template_vaults: >-
       {%- set ns = namespace(items=[]) -%}
       {%- for vault in (item.vaults | default([], true)) -%}
@@ -501,12 +495,12 @@
       {%- elif vault.vault_key_name is defined and vault.vault_key_name in (created_keys_by_name | default({})) -%}
       {%- set _ = entry.update({'vault_key_id': (created_keys_by_name[vault.vault_key_name].id | int)}) -%}
       {%- endif -%}
-      {%- set ns.items = ns.items + [entry] -%}
+      {%- set _ = ns.items.append(entry) -%}
       {%- endfor -%}
       {{ ns.items if (ns.items | length) > 0 else omit }}
   when:
-    - item.name in (_templates_after_by_name | default({}))
-    - item.name not in (_existing_template_names_before | default([]))
+    - item.name in (templates_by_name | default({}))
+    - item.name not in (templates_by_name_full | default({}))
   loop: "{{ _desired_templates }}"
   loop_control:
     label: "{{ item.name }}"
@@ -514,24 +508,3 @@
     - project_deploy
     - templates
     - update
-
-- name: "Set Created Templates Facts"
-  ansible.builtin.set_fact:
-    created_templates_by_name: >-
-      {{
-        dict(
-          (_tpl_list_after.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list_after.templates | default([])))
-        )
-      }}
-    templates_by_name: >-
-      {{
-        dict(
-          (_tpl_list_after.templates | default([])) | map(attribute='name') | list
-          | zip((_tpl_list_after.templates | default([])) | map(attribute='id') | list)
-        )
-      }}
-  tags:
-    - project_deploy
-    - templates
-    - facts

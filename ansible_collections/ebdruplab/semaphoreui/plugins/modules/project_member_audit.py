@@ -69,19 +69,21 @@ def assignments(api, user):
 def main():
     api = audit_client(role={"type": "str"})
     role = api.params["role"]
-    if role is not None and not role.strip():
-        api.module.fail_json(msg="Supply a non-empty role slug.")
+    if role is not None:
+        if not role.strip():
+            api.module.fail_json(msg="Supply a non-empty role slug.")
+        role = role.lower()
     members = []
     counts = {}
-    for identifier, item in sorted(project_records(api, "user").items()):
+    for identifier, item in project_records(api, "user").items():
         direct, mapped = assignments(api, item)
-        combined = direct | mapped
-        if role and role.lower() not in combined:
+        if role and role not in direct and role not in mapped:
             continue
         members.append({"user_id": identifier, "roles": sorted(direct), "mapped_roles": sorted(mapped)})
-        for slug in sorted(combined):
+        for slug in direct | mapped:
             counts[slug] = counts.get(slug, 0) + 1
-    api.module.exit_json(changed=False, members=members, role_counts=counts)
+    members.sort(key=lambda member: member["user_id"])
+    api.module.exit_json(changed=False, members=members, role_counts=dict(sorted(counts.items())))
 
 
 if __name__ == "__main__":

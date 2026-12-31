@@ -11,7 +11,7 @@ author:
 description:
   - "Requires Semaphore workflow support."
   - "Polls until success, failure, stop or the configured wait limit. The approval state is nonterminal. Check mode reads once and returns the current state without waiting."
-  - "The wait limit bounds polling. An in-flight request may finish later. Timeout leaves the remote run untouched."
+  - "Each read uses the smaller of the HTTP timeout and the remaining wait time. An in-flight request may finish later. Timeout leaves the remote run untouched."
 extends_documentation_fragment:
   - ebdruplab.semaphoreui.connection
   - ebdruplab.semaphoreui.connection.auth
@@ -95,6 +95,12 @@ from ..module_utils.semaphore_reports import (
 )
 
 
+def _poll_run(api, timeout):
+    """Release the full run and its nodes before sleeping or issuing the next read."""
+    run, _, status = fetch_run(api, timeout=timeout)
+    return run["id"], run["status"], status
+
+
 def main():
     api = workflow_api(
         run_id=REQUIRED_ID,
@@ -106,17 +112,17 @@ def main():
     params = api.params
     if not 1 <= params["wait_timeout"] <= 86400 or not 1 <= params["poll_interval"] <= 300:
         api.module.fail_json(msg="Use wait_timeout from 1 to 86400 and poll_interval from 1 to 300.")
-    deadline = time.monotonic() + params["wait_timeout"]
+    remaining = params["wait_timeout"]
+    deadline = time.monotonic() + remaining
     attempts = 0
     while True:
-        run, _, status = fetch_run(api)
+        run_id, state, status = _poll_run(api, min(params["timeout"], remaining))
         attempts += 1
-        state = run["status"]
         result = {
             "changed": False,
             "state": state,
             "status": status,
-            "run_id": run["id"],
+            "run_id": run_id,
             "finished": state in FINISHED_RUN,
             "attempts": attempts,
         }
@@ -131,7 +137,8 @@ def main():
         remaining = deadline - time.monotonic()
         if remaining > 0:
             time.sleep(min(remaining, params["poll_interval"]))
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             api.module.fail_json(msg="Timed out waiting for the workflow run.", **result)
 
 

@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r"""
 ---
 module: user_token_get
@@ -57,48 +53,14 @@ tokens:
   elements: dict
 """
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            session_cookie=dict(type='str', required=False, no_log=True),
-            api_token=dict(type='str', required=False, no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[["session_cookie", "api_token"]],
-        supports_check_mode=True
-    )
-
-    host = module.params["host"].rstrip("/")
-    port = module.params["port"]
-    validate_certs = module.params["validate_certs"]
-    session_cookie = module.params.get("session_cookie")
-    api_token = module.params.get("api_token")
-
-    url = f"{host}:{port}/api/user/tokens"
-
-    try:
-        headers = get_auth_headers(session_cookie=session_cookie, api_token=api_token)
-        headers["Content-Type"] = "application/json"
-
-        response_body, status, _ = semaphore_get(
-            url=url,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status != 200:
-            error = response_body.decode() if isinstance(response_body, bytes) else str(response_body)
-            module.fail_json(msg=f"Failed to fetch tokens: HTTP {status} - {error}", status=status)
-
-        tokens = json.loads(response_body)
-        module.exit_json(changed=False, tokens=tokens)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    module = read_module()
+    tokens = get_json(module, "/user/tokens")
+    module.exit_json(changed=False, tokens=tokens)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

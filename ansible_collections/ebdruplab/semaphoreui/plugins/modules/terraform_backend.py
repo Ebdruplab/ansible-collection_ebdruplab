@@ -136,9 +136,13 @@ def main():
             if status != 200:
                 api.module.fail_json(msg="Incomplete backend response.", status=status)
             validate_state(api, current)
-            if json.dumps(body, sort_keys=True) == json.dumps(current, sort_keys=True):
-                api.module.exit_json(changed=False, status=status)
-            if current.get("lineage") != body["lineage"] or current["serial"] >= body["serial"]:
+            # Only equal serials in the same lineage can be identical. Keep JSON
+            # comparisons type-sensitive (e.g. true and 1 are distinct in state).
+            same_lineage = current.get("lineage") == body["lineage"]
+            if same_lineage and current["serial"] == body["serial"]:
+                if json.dumps(body, sort_keys=True) == json.dumps(current, sort_keys=True):
+                    api.module.exit_json(changed=False, status=status)
+            if not same_lineage or current["serial"] >= body["serial"]:
                 api.module.fail_json(
                     msg="Refusing to overwrite a different lineage or an equal or newer serial."
                 )

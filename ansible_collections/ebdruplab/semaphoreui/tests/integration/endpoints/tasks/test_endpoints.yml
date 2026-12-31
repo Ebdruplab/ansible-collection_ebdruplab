@@ -179,6 +179,13 @@
           register: repeat_hook
           failed_when: repeat_hook is failed or repeat_hook is changed
 
+        - name: Check the new integration and disabled schedule for duplicate names
+          ebdruplab.semaphoreui.project_resource_duplicates:
+            project_id: "{{ project_id }}"
+            resources: [integration, schedule]
+          check_mode: true
+          register: automation_duplicates
+
         - name: Create a header matcher
           ebdruplab.semaphoreui.project_integration_matcher_create: &make_matcher
             project_id: "{{ project_id }}"
@@ -273,6 +280,8 @@
               - renamed.schedule.name == "New name"
               - renamed.schedule.cron_format == schedule.schedule.cron_format
               - not renamed.schedule.active
+              - automation_duplicates is not changed
+              - not automation_duplicates.has_duplicates
               - single.matcher.id == all_matchers.matchers[0].id
               - value.value.id == extractor.extracted_value.id
               - removed is changed

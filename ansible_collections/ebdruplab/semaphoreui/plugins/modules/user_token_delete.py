@@ -77,18 +77,18 @@ def main():
     if not token_id.strip():
         api.module.fail_json(msg="A token ID is required.")
     # Modern servers only list eight characters. Never send a shorter or ambiguous prefix.
-    matches = []
+    match = None
     for row in api.records("/user/tokens"):
         visible = row.get("id")
         if not isinstance(visible, str) or not visible:
             api.module.fail_json(msg="Expected a token ID in the token list.")
         if visible == token_id or (len(visible) == 8 and token_id.startswith(visible)):
-            matches.append(row)
+            if match is not None:
+                api.module.fail_json(msg="Several tokens share this prefix.")
+            match = row
         elif visible.startswith(token_id):
             api.module.fail_json(msg="Supply the entire token ID shown in the token list.")
-    if len(matches) > 1:
-        api.module.fail_json(msg="Several tokens share this prefix.")
-    api.delete("/user/tokens/{api_token_id}", present=bool(matches) and not matches[0].get("expired"))
+    api.delete("/user/tokens/{api_token_id}", present=match is not None and not match.get("expired"))
 
 
 if __name__ == "__main__":

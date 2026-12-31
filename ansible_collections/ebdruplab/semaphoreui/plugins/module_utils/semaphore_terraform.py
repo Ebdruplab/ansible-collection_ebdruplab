@@ -21,7 +21,11 @@ def backend_client(**options):
     if not username or ":" in username or not password:
         api.module.fail_json(msg="Supply a backend username without a colon and a non-empty password.")
     credentials = b64encode(f"{username}:{password}".encode()).decode("ascii")
-    return api, {"Authorization": "Basic " + credentials, "Content-Type": "application/json"}
+    return api, {
+        "Authorization": "Basic " + credentials,
+        "Content-Type": "application/json",
+        "Accept-Encoding": "gzip",
+    }
 
 
 def validate_state(api, state):

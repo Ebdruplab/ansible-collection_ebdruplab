@@ -5,7 +5,7 @@ import json
 
 from .semaphore_api import sanitize_check_mode_value
 from .semaphore_endpoint import Semaphore
-from .semaphore_resources import canonical_json, create_api, find_unique, resource_path
+from .semaphore_resources import create_api, equal_json, find_unique, resource_path
 
 TYPES = {"env": "env", "var": "var", "json": "var", "extra_vars": "var", "extra_variables": "var"}
 WRITABLE = (
@@ -132,17 +132,10 @@ def manage_environment(*, create):
         changes = secret_changes(api, desired.pop("secrets"), current.get("secrets"), rotate=not create)
         if changes:
             desired["secrets"] = changes
-    payload = {key: current[key] for key in WRITABLE if key in current}
-    payload.update(identity)
-    payload.update(desired)
-    for entry in desired.get("secrets", []):
-        payload.setdefault("env" if entry["type"] == "env" else "json", "{}")
-
-    before = {key: current.get(key) for key in desired}
     changed = not current or any(
-        canonical_json(before[key]) != canonical_json(value)
+        not equal_json(current.get(key), value)
         if key in ("env", "json")
-        else before[key] != value
+        else current.get(key) != value
         for key, value in desired.items()
     )
     if api.module.check_mode:
@@ -150,7 +143,7 @@ def manage_environment(*, create):
             api.module.exit_json(
                 changed=changed,
                 check_mode=True,
-                before=sanitize_check_mode_value(before),
+                before=sanitize_check_mode_value({key: current.get(key) for key in desired}),
                 after=sanitize_check_mode_value(desired),
             )
         api.module.exit_json(
@@ -161,6 +154,13 @@ def manage_environment(*, create):
         )
     if not changed:
         api.module.exit_json(changed=False, environment=sanitize_check_mode_value(current), status=200)
+
+    payload = {key: current[key] for key in WRITABLE if key in current}
+    payload.update(identity)
+    payload.update(desired)
+    for entry in desired.get("secrets", []):
+        payload.setdefault("env" if entry["type"] == "env" else "json", "{}")
+
     data, status, _ = api.call("PUT" if current else "POST", path, body=payload)
     if current and data is None and status == 204:
         data = payload

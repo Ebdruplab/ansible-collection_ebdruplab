@@ -3,10 +3,6 @@
 # Copyright (c) 2025 Kristian Ebdrup
 # MIT License (see LICENSE file or https://opensource.org/licenses/MIT)
 
-from ansible.module_utils.basic import AnsibleModule
-from ..module_utils.semaphore_api import semaphore_get, get_auth_headers
-import json
-
 DOCUMENTATION = r'''
 ---
 module: project_repository_get
@@ -82,52 +78,17 @@ status:
   returned: always
 '''
 
+from ..module_utils.semaphore_read import get_json, read_module
+
+
 def main():
-    module = AnsibleModule(
-        argument_spec=dict(
-            host=dict(type='str', required=True),
-            port=dict(type='int', required=True),
-            project_id=dict(type='int', required=True),
-            repository_id=dict(type='int', required=True),
-            session_cookie=dict(type='str', no_log=True),
-            api_token=dict(type='str', no_log=True),
-            validate_certs=dict(type='bool', default=True),
-        ),
-        required_one_of=[['session_cookie', 'api_token']],
-        supports_check_mode=True
+    module = read_module(
+        project_id=dict(type="int", required=True),
+        repository_id=dict(type="int", required=True),
     )
-
-    host = module.params['host'].rstrip('/')
-    port = module.params['port']
-    project_id = module.params['project_id']
-    repository_id = module.params['repository_id']
-    validate_certs = module.params['validate_certs']
-
-    url = f"{host}:{port}/api/project/{project_id}/repositories/{repository_id}"
-
-    headers = get_auth_headers(
-        session_cookie=module.params.get('session_cookie'),
-        api_token=module.params.get('api_token')
-    )
-    headers['Content-Type'] = 'application/json'
-
-    try:
-        response_body, status, _ = semaphore_get(
-            url,
-            headers=headers,
-            validate_certs=validate_certs
-        )
-
-        if status != 200:
-            module.fail_json(msg=f"Failed to retrieve repository: HTTP {status}", status=status)
-
-        repo_data = json.loads(response_body)
-        module.exit_json(changed=False, repository=repo_data, status=status)
-
-    except Exception as e:
-        module.fail_json(msg=str(e))
+    repository = get_json(module, "/project/{project_id}/repositories/{repository_id}")
+    module.exit_json(changed=False, repository=repository, status=200)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

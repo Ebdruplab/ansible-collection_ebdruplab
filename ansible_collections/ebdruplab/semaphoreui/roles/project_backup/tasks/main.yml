@@ -98,7 +98,8 @@
       tags:
         - output
 
-    - name: "Resolve | Project ID"
+    - name: "Resolve | Project ID by name"
+      when: (project_backup_project_name | default('') | length) > 0
       block:
         - name: "List projects"
           ebdruplab.semaphoreui.project_list:
@@ -111,22 +112,15 @@
             - project
             - list
 
-        - name: "Resolve | Prefer name when set; else keep provided id"
+        - name: "Resolve | Select the first project with the requested name"
           ansible.builtin.set_fact:
             project_backup_project_id: >-
               {{
-                (
-                  (project_backup_project_name | default('') | length) > 0
-                )
-                | ternary(
-                    (_projects.projects | default([])
-                      | selectattr('name', 'equalto', project_backup_project_name)
-                      | list
-                      | first
-                    ).id,
-                    project_backup_project_id
-                  )
+                _projects.projects | default([], true)
+                | selectattr('name', 'equalto', project_backup_project_name)
+                | map(attribute='id') | first | default(0)
               }}
+          register: _project_backup_selection
           tags:
             - project
             - resolve
@@ -134,11 +128,12 @@
         - name: "Assert | Project id resolved"
           ansible.builtin.assert:
             that:
-              - project_backup_project_id is not none
               - (project_backup_project_id | int) > 0
+              # Extra variables can override the ID selected by set_fact.
+              - (project_backup_project_id | int) == (_project_backup_selection.ansible_facts.project_backup_project_id | int)
             fail_msg: >-
-              Could not resolve project id. Provide a valid
-              project_backup_project_name or set project_backup_project_id (>0).
+              Could not resolve project id. Check project_backup_project_name and
+              remove any conflicting project_backup_project_id override.
           tags:
             - project
             - resolve
