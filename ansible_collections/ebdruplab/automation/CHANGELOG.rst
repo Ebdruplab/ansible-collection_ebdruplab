@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ---
 
+# [2.0.1] - 2026-12-31
+
+- Summarize each host once per callback and close webhook responses without
+  buffering the response body.
+- Track SMTP targets in a set. Keep only the first line of long messages
+  and errors unless the report includes a full event dump.
+- Skip host summaries when no webhook URL is configured or every email
+  status is disabled. Skip event capture when all email statuses are disabled.
+- Exclude protected task results and loop items from SMTP reports, including
+  event dumps, when Ansible sets `no_log`.
+- Exclude local test output from the collection archive.
+
 # [2.0.0] - 2026-05-26
 
 ## Added

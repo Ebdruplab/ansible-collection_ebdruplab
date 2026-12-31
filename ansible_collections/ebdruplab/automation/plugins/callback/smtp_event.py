@@ -234,6 +234,7 @@ options:
   send_event_dump:
     description:
       - Include a JSON dump of captured failure and unreachable events in the final report.
+      - Events protected by C(no_log) retain only host, play and task context.
     type: bool
     default: false
     ini:
@@ -246,6 +247,7 @@ options:
 import email.utils
 import json
 import os
+import re
 import smtplib
 import socket
 import ssl
@@ -255,19 +257,26 @@ from typing import Dict
 from typing import Iterable
 from typing import List
 from typing import Optional
+from typing import Set
 from typing import Tuple
 
 from ansible.module_utils.common.text.converters import to_text
 from ansible.parsing.ajson import AnsibleJSONEncoder
-from ansible.plugins.callback import CallbackBase
+from ansible_collections.ebdruplab.automation.plugins.plugin_utils.events import (
+    EventCallbackBase,
+    PlaybookSummary,
+)
 
 CALLBACK_VERSION = 2.0
 CALLBACK_TYPE = "aggregate"
 CALLBACK_NAME = "ebdruplab.automation.smtp_event"
 CALLBACK_NEEDS_ENABLED = True
 
+# Skip leading CR/LF only, then stop at any separator recognized by str.splitlines().
+_FIRST_LINE = re.compile(r"[\r\n]*([^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]*)")
 
-class CallbackModule(CallbackBase):
+
+class CallbackModule(EventCallbackBase):
     CALLBACK_VERSION = CALLBACK_VERSION
     CALLBACK_TYPE = CALLBACK_TYPE
     CALLBACK_NAME = CALLBACK_NAME
@@ -275,31 +284,32 @@ class CallbackModule(CallbackBase):
 
     def __init__(self) -> None:
         super().__init__()
-        self._options_loaded = False
+        self._capture = True
         self._playbook_name = "unknown"
         self._play_names: List[str] = []
-        self._target_hosts: List[str] = []
+        self._target_hosts: Set[str] = set()
         self._last_task: Optional[Dict[str, Any]] = None
         self._events: List[Dict[str, Any]] = []
 
-    def set_options(
-        self,
-        task_keys: Optional[Dict[str, Any]] = None,
-        var_options: Optional[Dict[str, Any]] = None,
-        direct: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
-        self._options_loaded = True
+    def _reports_enabled(self) -> bool:
+        return self._get_bool("enabled") and any(
+            self._get_bool(status, default=True) for status in PlaybookSummary.STATUSES
+        )
 
     def v2_playbook_on_start(self, playbook: Any) -> None:
+        self._ensure_options_loaded()
+        self._capture = self._reports_enabled()
         playbook_file = getattr(playbook, "_file_name", None)
         self._playbook_name = os.path.basename(playbook_file) if playbook_file else "unknown"
         self._play_names = []
-        self._target_hosts = []
+        self._target_hosts.clear()
         self._last_task = None
         self._events = []
 
     def v2_playbook_on_play_start(self, play: Any) -> None:
+        if not self._capture:
+            return
+
         play_name = self._play_name(play)
         if play_name and play_name not in self._play_names:
             self._play_names.append(play_name)
@@ -308,42 +318,39 @@ class CallbackModule(CallbackBase):
             self._remember_host(host)
 
     def v2_playbook_on_task_start(self, task: Any, is_conditional: bool = False) -> None:
-        self._last_task = self._task_details(task)
+        if self._capture:
+            self._last_task = self._task_details(task)
 
     def v2_playbook_on_handler_task_start(self, task: Any) -> None:
-        self._last_task = self._task_details(task)
+        if self._capture:
+            self._last_task = self._task_details(task)
 
     def v2_runner_on_ok(self, result: Any) -> None:
-        self._remember_host_from_result(result)
+        self._record_result(result)
 
     def v2_runner_on_skipped(self, result: Any) -> None:
-        self._remember_host_from_result(result)
+        self._record_result(result)
 
     def v2_runner_on_failed(self, result: Any, ignore_errors: bool = False) -> None:
-        self._remember_host_from_result(result)
-
-        if not ignore_errors:
-            self._events.append(self._event_details(result=result, event="failure"))
+        self._record_result(result, None if ignore_errors else "failure")
 
     def v2_runner_on_unreachable(self, result: Any) -> None:
-        self._remember_host_from_result(result)
-        self._events.append(self._event_details(result=result, event="unreachable"))
+        self._record_result(result, "unreachable")
 
     def v2_runner_on_async_failed(self, result: Any) -> None:
-        self._remember_host_from_result(result)
-        self._events.append(self._event_details(result=result, event="failure"))
+        self._record_result(result, "failure")
 
     def v2_runner_item_on_failed(self, result: Any) -> None:
-        self._remember_host_from_result(result)
-        self._events.append(self._event_details(result=result, event="failure"))
+        self._record_result(result, "failure")
 
     def v2_playbook_on_stats(self, stats: Any) -> None:
         self._ensure_options_loaded()
 
-        if not self._get_bool("enabled"):
+        if not self._reports_enabled():
             return
 
-        status = self._determine_status(stats)
+        summary = PlaybookSummary(stats)
+        status = summary.status
 
         if not self._get_bool(status, default=True):
             self._display.vvv(
@@ -356,43 +363,23 @@ class CallbackModule(CallbackBase):
             self._display.warning("ebdruplab.automation.smtp_event: sender is required")
             return
 
-        if not self._addresses_from_options(["to", "cc", "bcc"]):
+        if not any(self._get_str(key) for key in ("to", "cc", "bcc")):
             self._display.warning("ebdruplab.automation.smtp_event: no recipient configured")
             return
 
-        subject = self._build_subject(status=status, stats=stats)
-        body = self._build_report(status=status, stats=stats)
+        subject = self._build_subject(summary)
+        body = self._build_report(summary)
         self._send_mail(sender=sender, subject=subject, body=body)
 
-    def _ensure_options_loaded(self) -> None:
-        if not self._options_loaded:
-            try:
-                self.set_options()
-            except Exception:
-                pass
-
-    def _determine_status(self, stats: Any) -> str:
-        failed_hosts = self._hosts_with_count(stats=stats, key="failures")
-        unreachable_hosts = self._hosts_with_count(stats=stats, key="unreachable")
-
-        if failed_hosts:
-            return "failure"
-
-        if unreachable_hosts:
-            return "unreachable"
-
-        return "success"
-
-    def _build_subject(self, status: str, stats: Any) -> str:
+    def _build_subject(self, summary: PlaybookSummary) -> str:
         prefix = self._get_str("subject_prefix") or ""
         play_name = self._current_play_name()
-        affected_hosts = self._affected_hosts_for_status(status=status, stats=stats)
 
         subject = "%s - %s - %s - %s" % (
-            status.upper(),
+            summary.status.upper(),
             play_name,
             self._playbook_name,
-            self._short_list(affected_hosts, limit=4),
+            self._short_list(summary.affected, limit=4),
         )
 
         if prefix:
@@ -400,11 +387,10 @@ class CallbackModule(CallbackBase):
 
         return subject
 
-    def _build_report(self, status: str, stats: Any) -> str:
-        all_hosts = sorted(stats.processed.keys())
-        failed_hosts = self._hosts_with_count(stats=stats, key="failures")
-        unreachable_hosts = self._hosts_with_count(stats=stats, key="unreachable")
-        affected_hosts = self._affected_hosts_for_status(status=status, stats=stats)
+    def _build_report(self, summary: PlaybookSummary) -> str:
+        status = summary.status
+        all_hosts = summary.hosts
+        affected_hosts = summary.affected
         relevant_events = self._events_for_status(status=status)
 
         body = "Ansible report\n"
@@ -420,16 +406,16 @@ class CallbackModule(CallbackBase):
         body += "-------\n"
         body += "Playbook: %s\n" % self._playbook_name
         body += "Play: %s\n" % self._current_play_name()
-        body += "All plays: %s\n" % self._format_list(self._play_names)
-        body += "Targets in play: %s\n" % self._format_list(self._target_hosts or all_hosts)
+        body += "All plays: %s\n" % self._format_list(sorted(self._play_names))
+        body += "Targets in play: %s\n" % self._format_list(sorted(self._target_hosts) or all_hosts)
         body += "Last task: %s\n\n" % self._task_one_line(self._last_task)
 
         body += "Hosts\n"
         body += "-----\n"
         body += "All hosts: %s\n" % self._format_list(all_hosts)
         body += "Affected hosts: %s\n" % self._format_list(affected_hosts)
-        body += "Failed hosts: %s\n" % self._format_list(failed_hosts)
-        body += "Unreachable hosts: %s\n\n" % self._format_list(unreachable_hosts)
+        body += "Failed hosts: %s\n" % self._format_list(summary.failed)
+        body += "Unreachable hosts: %s\n\n" % self._format_list(summary.unreachable)
 
         body += "What happened\n"
         body += "-------------\n"
@@ -439,7 +425,7 @@ class CallbackModule(CallbackBase):
         body += "Recap\n"
         body += "-----\n"
         for host in all_hosts:
-            body += "%s: %s\n" % (host, self._recap_line(stats.summarize(host)))
+            body += "%s: %s\n" % (host, self._recap_line(summary.counts[host]))
 
         if self._get_bool("send_event_dump", default=False) and relevant_events:
             body += "\nCaptured event dump\n"
@@ -497,6 +483,9 @@ class CallbackModule(CallbackBase):
             if event.get("line"):
                 lines += "  Line: %s\n" % event.get("line")
 
+            if event.get("censored"):
+                lines += "  Result hidden by no_log\n"
+
             if event.get("item") is not None:
                 lines += "  Item: %s\n" % event.get("item")
 
@@ -516,26 +505,42 @@ class CallbackModule(CallbackBase):
 
         return [event for event in self._events if event.get("event") == status]
 
-    def _event_details(self, result: Any, event: str) -> Dict[str, Any]:
+    def _event_details(self, result: Any, event: str, host: str) -> Dict[str, Any]:
         task = getattr(result, "_task", None)
         result_data = getattr(result, "_result", {})
         task_details = self._task_details(task)
-
-        return {
+        details = {
             "event": event,
-            "host": result._host.get_name(),
+            "host": host,
             "play": self._current_play_name(),
             "task": task_details.get("name"),
             "module": task_details.get("action"),
             "path": task_details.get("path"),
             "line": task_details.get("line"),
-            "item": result_data.get("item"),
-            "message": self._first_result_text(result_data),
-            "stdout": result_data.get("stdout"),
-            "stderr": result_data.get("stderr"),
-            "exception": result_data.get("exception"),
-            "result": result_data,
         }
+        # A protected result may still carry loop items. Never keep its payload for a dump.
+        if getattr(task, "no_log", False) or result_data.get("_ansible_no_log") or result_data.get("censored"):
+            details["censored"] = True
+            return details
+
+        details.update(
+            item=result_data.get("item"),
+            message=self._first_result_text(result_data),
+            stderr=result_data.get("stderr"),
+        )
+        if self._get_bool("send_event_dump"):
+            details.update(
+                stdout=result_data.get("stdout"),
+                exception=result_data.get("exception"),
+                result=result_data,
+            )
+        else:
+            # The text report uses only the first line of these potentially large fields.
+            for field in ("message", "stderr"):
+                if details[field]:
+                    # A blank first line still prints its label. Keep just one newline in that case.
+                    details[field] = self._first_line(details[field]) or "\n"
+        return details
 
     @staticmethod
     def _first_result_text(result_data: Dict[str, Any]) -> Optional[str]:
@@ -548,12 +553,11 @@ class CallbackModule(CallbackBase):
 
     @staticmethod
     def _first_line(value: Any) -> str:
-        lines = to_text(value).strip("\r\n").splitlines()
-        return lines[0] if lines else ""
+        return _FIRST_LINE.match(to_text(value)).group(1)
 
     @staticmethod
     def _recap_line(summary: Dict[str, Any]) -> str:
-        keys = ["ok", "changed", "unreachable", "failures", "skipped", "rescued", "ignored"]
+        keys = ("ok", "changed", "unreachable", "failures", "skipped", "rescued", "ignored")
         return " ".join("%s=%s" % (key, int(summary.get(key, 0))) for key in keys)
 
     def _task_details(self, task: Any) -> Dict[str, Any]:
@@ -627,41 +631,30 @@ class CallbackModule(CallbackBase):
         except TypeError:
             return []
 
-    def _remember_host_from_result(self, result: Any) -> None:
-        self._remember_host(result._host.get_name())
+    def _record_result(self, result: Any, event: Optional[str] = None) -> None:
+        if not self._capture:
+            return
+
+        host = result._host.get_name()
+        self._remember_host(host)
+        if event and self._get_bool(event, default=True):
+            self._events.append(self._event_details(result, event, host))
 
     def _remember_host(self, host: str) -> None:
-        if host and host not in self._target_hosts:
-            self._target_hosts.append(host)
-
-    def _hosts_with_count(self, stats: Any, key: str) -> List[str]:
-        hosts = sorted(stats.processed.keys())
-        return [host for host in hosts if int(stats.summarize(host).get(key, 0)) > 0]
-
-    def _affected_hosts_for_status(self, status: str, stats: Any) -> List[str]:
-        if status == "failure":
-            return self._hosts_with_count(stats=stats, key="failures")
-
-        if status == "unreachable":
-            return self._hosts_with_count(stats=stats, key="unreachable")
-
-        return sorted(stats.processed.keys())
+        if host:
+            self._target_hosts.add(host)
 
     @staticmethod
-    def _format_list(values: Iterable[str]) -> str:
-        unique_values = sorted(set(value for value in values if value))
-        return ", ".join(unique_values) if unique_values else "none"
+    def _format_list(values: List[str]) -> str:
+        return ", ".join(values) or "none"
 
     @staticmethod
-    def _short_list(values: Iterable[str], limit: int) -> str:
-        unique_values = sorted(set(value for value in values if value))
-        if not unique_values:
+    def _short_list(values: List[str], limit: int) -> str:
+        if not values:
             return "none"
-
-        if len(unique_values) <= limit:
-            return ",".join(unique_values)
-
-        return "%s,+%s" % (",".join(unique_values[:limit]), len(unique_values) - limit)
+        if len(values) <= limit:
+            return ",".join(values)
+        return "%s,+%s" % (",".join(values[:limit]), len(values) - limit)
 
     def _send_mail(self, sender: str, subject: str, body: str) -> None:
         sender_pair = email.utils.parseaddr(sender)
@@ -766,16 +759,6 @@ class CallbackModule(CallbackBase):
         configured = self._get_str("message_id_domain")
         return configured or socket.getfqdn()
 
-    def _addresses_from_options(self, option_names: Iterable[str]) -> List[str]:
-        recipients: List[str] = []
-
-        for option_name in option_names:
-            recipients.extend(
-                self._envelope_recipients([self._parse_addresses(self._get_str(option_name))])
-            )
-
-        return recipients
-
     @staticmethod
     def _parse_addresses(value: Optional[str]) -> List[Tuple[str, str]]:
         if not value:
@@ -801,46 +784,3 @@ class CallbackModule(CallbackBase):
     @staticmethod
     def _indent(multiline: Any, indent: int = 8) -> str:
         return "\n".join((" " * indent) + line for line in to_text(multiline).splitlines())
-
-    def _get_str(self, option_name: str) -> Optional[str]:
-        value = self.get_option(option_name)
-
-        if value is None:
-            return None
-
-        value = str(value).strip()
-
-        if value == "":
-            return None
-
-        return value
-
-    def _get_int(self, option_name: str, default: int) -> int:
-        value = self.get_option(option_name)
-
-        if value is None or str(value).strip() == "":
-            return default
-
-        try:
-            return int(value)
-        except ValueError:
-            return default
-
-    def _get_bool(self, option_name: str, default: bool = False) -> bool:
-        value = self.get_option(option_name)
-
-        if value is None:
-            return default
-
-        if isinstance(value, bool):
-            return value
-
-        return str(value).strip().lower() in {
-            "1",
-            "yes",
-            "y",
-            "true",
-            "t",
-            "on",
-            "enabled",
-        }

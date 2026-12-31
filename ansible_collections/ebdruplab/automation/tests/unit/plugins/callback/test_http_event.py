@@ -1,25 +1,24 @@
-import importlib.util
+import io
 import json
-import pathlib
+import sys
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
-
-PLUGIN_PATH = (
-    pathlib.Path(__file__).resolve().parents[4] / "plugins" / "callback" / "http_event.py"
-)
-PLUGIN_SPEC = importlib.util.spec_from_file_location("http_event", PLUGIN_PATH)
-HTTP_EVENT = importlib.util.module_from_spec(PLUGIN_SPEC)
-assert PLUGIN_SPEC is not None and PLUGIN_SPEC.loader is not None
-PLUGIN_SPEC.loader.exec_module(HTTP_EVENT)
-CallbackModule = HTTP_EVENT.CallbackModule
+# Also allow unittest discovery from inside the collection.
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[7]), *sys.path]):
+    from ansible_collections.ebdruplab.automation.plugins.callback.http_event import CallbackModule
 
 
 class FakeStats:
     def __init__(self, summaries):
         self._summaries = summaries
+        self.calls = []
         self.processed = {host: True for host in summaries}
 
     def summarize(self, host):
+        self.calls.append(host)
         return self._summaries[host]
 
 
@@ -76,6 +75,7 @@ class HttpEventCallbackTests(unittest.TestCase):
         plugin._send_request = fake_send_request
 
         plugin.v2_playbook_on_stats(stats)
+        self.assertEqual(stats.calls, ["db1", "web1"])
 
         self.assertEqual(captured["url"], "https://example.invalid/failure")
         self.assertEqual(captured["headers"]["X-Auth-Token"], "Token secret-token")
@@ -95,6 +95,8 @@ class HttpEventCallbackTests(unittest.TestCase):
     def test_build_headers_uses_raw_token_and_build_body_can_be_disabled(self):
         plugin = self._plugin(
             {
+                "enabled": True,
+                "success_url": "https://example.invalid/success",
                 "auth_token": "raw-token",
                 "auth_header": "X-Auth",
                 "auth_scheme": "",
@@ -105,18 +107,77 @@ class HttpEventCallbackTests(unittest.TestCase):
         )
         stats = FakeStats(
             {
-                "web1": {"ok": 1, "changed": 0, "unreachable": 0, "failures": 0},
                 "web2": {"ok": 1, "changed": 0, "unreachable": 0, "failures": 0},
+                "web1": {"ok": 1, "changed": 0, "unreachable": 0, "failures": 0},
             }
         )
 
-        headers = plugin._build_headers(status="success", hosts=["web2", "web1", "web2"])
-        body = plugin._build_body(status="success", hosts=["web1", "web2"], stats=stats)
-
+        plugin._send_request = Mock()
+        plugin.v2_playbook_on_stats(stats)
+        self.assertEqual(stats.calls, ["web1", "web2"])
+        headers = plugin._send_request.call_args.kwargs["headers"]
         self.assertEqual(headers["X-Auth"], "raw-token")
         self.assertEqual(headers["X-Status"], "success")
         self.assertEqual(headers["X-Hosts"], "web1,web2")
-        self.assertIsNone(body)
+        self.assertIsNone(plugin._send_request.call_args.kwargs["body"])
+
+    def test_failure_takes_precedence_and_preserves_every_host_group(self):
+        plugin = self._plugin({
+            "enabled": True,
+            "failure_url": "https://example.invalid/failure",
+            "host_header": "X-Hosts",
+        })
+        stats = FakeStats({
+            "web2": {"failures": 1, "unreachable": 1},
+            "db1": {"unreachable": 1},
+            "web1": {"failures": 1},
+        })
+        plugin._send_request = Mock()
+        plugin.v2_playbook_on_stats(stats)
+        self.assertEqual(stats.calls, ["db1", "web1", "web2"])
+        request = plugin._send_request.call_args.kwargs
+        self.assertEqual(request["headers"]["X-Hosts"], "web1,web2")
+        payload = json.loads(request["body"])
+        self.assertEqual(payload["status"], "failure")
+        self.assertEqual(payload["hosts"], ["web1", "web2"])
+        self.assertEqual(payload["unreachable_hosts"], ["db1", "web2"])
+        self.assertEqual(payload["summary"], stats._summaries)
+
+    def test_no_webhook_urls_skips_all_host_summaries(self):
+        plugin = self._plugin({"enabled": True, "success_url": " ", "failure_url": ""})
+        plugin._send_request = Mock()
+        stats = FakeStats({"web1": {"failures": 1}})
+        plugin.v2_playbook_on_stats(stats)
+        self.assertEqual(stats.calls, [])
+        plugin._send_request.assert_not_called()
+
+    def test_missing_failure_url_does_not_fall_back_to_success(self):
+        plugin = self._plugin({"enabled": True, "success_url": "https://example.invalid/success"})
+        plugin._send_request = Mock()
+        stats = FakeStats({"web1": {"failures": 1}})
+        plugin.v2_playbook_on_stats(stats)
+        self.assertEqual(stats.calls, ["web1"])
+        plugin._send_request.assert_not_called()
+
+    def test_webhook_closes_http_error_without_reporting_its_body(self):
+        url = "https://example.invalid/success"
+        plugin = self._plugin({"enabled": True, "success_url": url})
+        stream = io.BytesIO(b"private")
+        error = HTTPError(url, 503, "unavailable", {}, stream)
+        with patch.object(sys.modules[CallbackModule.__module__], "open_url", side_effect=error):
+            plugin.v2_playbook_on_stats(FakeStats({}))
+
+        self.assertTrue(stream.closed)
+        self.assertIn("503", plugin._display.warning_messages[0])
+        self.assertNotIn("private", plugin._display.warning_messages[0])
+
+    def test_webhook_closes_response_without_buffering_unused_body(self):
+        plugin = self._plugin({"enabled": True, "success_url": "https://example.invalid/success"})
+        with patch.object(sys.modules[CallbackModule.__module__], "open_url") as open_url:
+            plugin.v2_playbook_on_stats(FakeStats({}))
+
+        open_url.return_value.__enter__.return_value.read.assert_not_called()
+        open_url.return_value.__exit__.assert_called_once()
 
 
 if __name__ == "__main__":
