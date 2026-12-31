@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_collection as check
 import github_release as github
 import publish_galaxy as galaxy
+import verify_galaxy_release as verify_galaxy
 from release_archive import inspect_archive
 
 
@@ -105,6 +106,55 @@ class PullRequestTest(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "RETURN"),
             ):
                 check.check_docs(root, "org.collection")
+
+
+class GalaxyDeploymentTest(unittest.TestCase):
+    def setUp(self):
+        self.sha = "a" * 40
+        self.digest = "b" * 64
+        self.resolve = self.enterContext(patch.object(subprocess, "check_output", return_value=self.sha + "\n"))
+        self.ancestor = self.enterContext(patch.object(subprocess, "run"))
+        self.ancestor.return_value.returncode = 0
+        self.release = self.enterContext(patch.object(verify_galaxy, "published_digest", return_value=self.digest))
+
+    def test_manual_retry_uses_the_existing_release_for_both_tag_formats(self):
+        for tag, filename in [
+            ("ebdruplab.automation-v2.0.1", "ebdruplab-automation-2.0.1.tar.gz"),
+            ("v5.2.0", "ebdruplab-semaphoreui-5.2.0.tar.gz"),
+        ]:
+            with self.subTest(tag=tag):
+                self.assertEqual(verify_galaxy.verify(tag), (filename, self.digest))
+                self.resolve.assert_called_with(
+                    ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], text=True
+                )
+                self.ancestor.assert_called_with(["git", "merge-base", "--is-ancestor", self.sha, "HEAD"])
+                self.release.assert_called_with(tag, self.sha, filename)
+
+    def test_dispatch_requires_the_original_commit_and_digest(self):
+        for commit, digest in [(self.sha, ""), ("", self.digest), ("c" * 40, self.digest), (self.sha, "d" * 64)]:
+            with self.subTest(commit=commit, digest=digest), self.assertRaises(ValueError):
+                verify_galaxy.verify("v5.2.0", expected_commit=commit, expected_digest=digest)
+        self.assertEqual(
+            verify_galaxy.verify("v5.2.0", expected_commit=self.sha, expected_digest=self.digest),
+            ("ebdruplab-semaphoreui-5.2.0.tar.gz", self.digest),
+        )
+
+    def test_reject_unmerged_or_missing_release(self):
+        self.ancestor.return_value.returncode = 1
+        with self.assertRaisesRegex(ValueError, "selected branch"):
+            verify_galaxy.verify("v5.2.0")
+        self.release.assert_not_called()
+        self.ancestor.return_value.returncode = 0
+        self.release.return_value = None
+        with self.assertRaisesRegex(ValueError, "digest"):
+            verify_galaxy.verify("v5.2.0")
+
+    def test_reject_invalid_tags_before_git_or_github_access(self):
+        for tag in ("main", "--help", "../v5.2.0", "v5.2.0^", "v5.2.0\n", "v5.2.0\narchive=other"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                verify_galaxy.verify(tag)
+        self.resolve.assert_not_called()
+        self.release.assert_not_called()
 
 
 def http_error(status):

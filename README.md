@@ -111,6 +111,19 @@ sha256sum ebdruplab-semaphoreui-5.2.0.tar.gz
 
 Compare the resulting digest with the SHA-256 digest recorded in the corresponding GitHub Release.
 
+### Publish or retry a Galaxy release
+
+A merged release PR publishes the archive on GitHub and starts
+[Publish Ansible Galaxy release](https://github.com/Ebdruplab/ansible-collection_ebdruplab/actions/workflows/publish-galaxy.yml)
+on the default branch. Check that run for deployment approval and the Galaxy import result.
+Keep the `galaxy` environment restricted to `main` and `master`.
+
+If the archive already exists but the deployment was blocked, open that workflow,
+choose **Run workflow** on `main`, and enter the published tag, for example
+`ebdruplab.automation-v2.0.1` or `v5.2.0`. Review the deployment when prompted.
+The workflow verifies the tag's commit, archive name and SHA-256 digest.
+It reuses the GitHub archive and skips the upload if Galaxy already has identical bytes.
+
 ### Verify installed collections
 
 List all installed Ebdruplab collections:
