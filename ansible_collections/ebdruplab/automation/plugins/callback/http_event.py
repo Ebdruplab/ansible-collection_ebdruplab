@@ -184,14 +184,15 @@ import json
 import socket
 from typing import Any
 from typing import Dict
-from typing import Iterable
-from typing import List
 from typing import Optional
 from urllib.error import HTTPError
 from urllib.error import URLError
 
 from ansible.module_utils.urls import open_url
-from ansible.plugins.callback import CallbackBase
+from ansible_collections.ebdruplab.automation.plugins.plugin_utils.events import (
+    EventCallbackBase,
+    PlaybookSummary,
+)
 
 CALLBACK_VERSION = 2.0
 CALLBACK_TYPE = "aggregate"
@@ -199,24 +200,11 @@ CALLBACK_NAME = "ebdruplab.automation.http_event"
 CALLBACK_NEEDS_ENABLED = True
 
 
-class CallbackModule(CallbackBase):
+class CallbackModule(EventCallbackBase):
     CALLBACK_VERSION = CALLBACK_VERSION
     CALLBACK_TYPE = CALLBACK_TYPE
     CALLBACK_NAME = CALLBACK_NAME
     CALLBACK_NEEDS_ENABLED = CALLBACK_NEEDS_ENABLED
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._options_loaded = False
-
-    def set_options(
-        self,
-        task_keys: Optional[Dict[str, Any]] = None,
-        var_options: Optional[Dict[str, Any]] = None,
-        direct: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
-        self._options_loaded = True
 
     def v2_playbook_on_stats(self, stats: Any) -> None:
         self._ensure_options_loaded()
@@ -224,8 +212,15 @@ class CallbackModule(CallbackBase):
         if not self._get_bool("enabled"):
             return
 
-        status = self._determine_status(stats)
-        url = self._url_for_status(status)
+        urls = {status: self._get_str("%s_url" % status) for status in PlaybookSummary.STATUSES}
+        if not any(urls.values()):
+            self._display.vvv("ebdruplab.automation.http_event: no URL configured")
+            return
+
+        send_body = self._get_bool("send_body", default=True)
+        summary = PlaybookSummary(stats, keep_counts=send_body)
+        status = summary.status
+        url = urls[status]
 
         if not url:
             self._display.vvv(
@@ -233,133 +228,45 @@ class CallbackModule(CallbackBase):
             )
             return
 
-        affected_hosts = self._affected_hosts_for_status(status, stats)
-        headers = self._build_headers(status=status, hosts=affected_hosts)
-        body = self._build_body(status=status, hosts=affected_hosts, stats=stats)
+        headers = self._build_headers(summary)
+        body = self._build_body(summary) if send_body else None
 
         self._send_request(url=url, headers=headers, body=body)
 
-    def _ensure_options_loaded(self) -> None:
-        if not self._options_loaded:
-            try:
-                self.set_options()
-            except Exception:
-                pass
-
-    def _determine_status(self, stats: Any) -> str:
-        hosts = sorted(stats.processed.keys())
-
-        failed_hosts = [
-            host
-            for host in hosts
-            if int(stats.summarize(host).get("failures", 0)) > 0
-        ]
-
-        unreachable_hosts = [
-            host
-            for host in hosts
-            if int(stats.summarize(host).get("unreachable", 0)) > 0
-        ]
-
-        if failed_hosts:
-            return "failure"
-
-        if unreachable_hosts:
-            return "unreachable"
-
-        return "success"
-
-    def _url_for_status(self, status: str) -> Optional[str]:
-        urls = {
-            "success": self._get_str("success_url"),
-            "failure": self._get_str("failure_url"),
-            "unreachable": self._get_str("unreachable_url"),
-        }
-
-        return urls.get(status)
-
-    def _affected_hosts_for_status(self, status: str, stats: Any) -> List[str]:
-        hosts = sorted(stats.processed.keys())
-
-        if status == "failure":
-            return [
-                host
-                for host in hosts
-                if int(stats.summarize(host).get("failures", 0)) > 0
-            ]
-
-        if status == "unreachable":
-            return [
-                host
-                for host in hosts
-                if int(stats.summarize(host).get("unreachable", 0)) > 0
-            ]
-
-        return hosts
-
-    def _build_headers(self, status: str, hosts: Iterable[str]) -> Dict[str, str]:
+    def _build_headers(self, summary: PlaybookSummary) -> Dict[str, str]:
         headers: Dict[str, str] = {
             "Content-Type": "application/json",
             "User-Agent": "ebdruplab.automation.http_event",
         }
 
         auth_token = self._get_str("auth_token")
-        auth_header = self._get_str("auth_header") or "Authorization"
-        auth_scheme = self._get_str("auth_scheme")
-
         if auth_token:
-            if auth_scheme:
-                headers[auth_header] = "%s %s" % (auth_scheme, auth_token)
-            else:
-                headers[auth_header] = auth_token
+            auth_header = self._get_str("auth_header") or "Authorization"
+            auth_scheme = self._get_str("auth_scheme")
+            headers[auth_header] = "%s %s" % (auth_scheme, auth_token) if auth_scheme else auth_token
 
         status_header = self._get_str("status_header") or "X-Ansible-Job-Status"
-        if status_header:
-            headers[status_header] = status
+        headers[status_header] = summary.status
 
         host_header = self._get_str("host_header")
         if host_header:
-            headers[host_header] = ",".join(sorted(set(hosts)))
+            headers[host_header] = ",".join(summary.affected)
 
         headers.update(self._parse_extra_headers(self._get_str("extra_headers")))
 
         return headers
 
-    def _build_body(self, status: str, hosts: List[str], stats: Any) -> Optional[bytes]:
-        if not self._get_bool("send_body", default=True):
-            return None
-
-        all_hosts = sorted(stats.processed.keys())
-
+    @staticmethod
+    def _build_body(summary: PlaybookSummary) -> bytes:
         payload = {
-            "status": status,
-            "hosts": hosts,
-            "summary": {
-                host: stats.summarize(host)
-                for host in all_hosts
-            },
-            "failed_hosts": [
-                host
-                for host in all_hosts
-                if int(stats.summarize(host).get("failures", 0)) > 0
-            ],
-            "unreachable_hosts": [
-                host
-                for host in all_hosts
-                if int(stats.summarize(host).get("unreachable", 0)) > 0
-            ],
-            "ok_hosts": [
-                host
-                for host in all_hosts
-                if int(stats.summarize(host).get("ok", 0)) > 0
-            ],
-            "changed_hosts": [
-                host
-                for host in all_hosts
-                if int(stats.summarize(host).get("changed", 0)) > 0
-            ],
+            "status": summary.status,
+            "hosts": summary.affected,
+            "summary": summary.counts,
+            "failed_hosts": summary.failed,
+            "unreachable_hosts": summary.unreachable,
+            "ok_hosts": summary.hosts_with_count("ok"),
+            "changed_hosts": summary.hosts_with_count("changed"),
         }
-
         return json.dumps(payload, sort_keys=True).encode("utf-8")
 
     def _send_request(
@@ -381,13 +288,13 @@ class CallbackModule(CallbackBase):
                 timeout=timeout,
                 validate_certs=validate_certs,
             ) as response:
-                response.read()
                 self._display.vvv(
                     "ebdruplab.automation.http_event: callback sent successfully, status_code=%s"
                     % getattr(response, "status", "unknown")
                 )
 
         except HTTPError as exc:
+            exc.close()
             self._display.warning(
                 "ebdruplab.automation.http_event: callback failed with HTTP status %s"
                 % exc.code
@@ -410,49 +317,6 @@ class CallbackModule(CallbackBase):
                 "ebdruplab.automation.http_event: callback failed: %s"
                 % exc
             )
-
-    def _get_str(self, option_name: str) -> Optional[str]:
-        value = self.get_option(option_name)
-
-        if value is None:
-            return None
-
-        value = str(value).strip()
-
-        if value == "":
-            return None
-
-        return value
-
-    def _get_int(self, option_name: str, default: int) -> int:
-        value = self.get_option(option_name)
-
-        if value is None or str(value).strip() == "":
-            return default
-
-        try:
-            return int(value)
-        except ValueError:
-            return default
-
-    def _get_bool(self, option_name: str, default: bool = False) -> bool:
-        value = self.get_option(option_name)
-
-        if value is None:
-            return default
-
-        if isinstance(value, bool):
-            return value
-
-        return str(value).strip().lower() in {
-            "1",
-            "yes",
-            "y",
-            "true",
-            "t",
-            "on",
-            "enabled",
-        }
 
     @staticmethod
     def _parse_extra_headers(value: Optional[str]) -> Dict[str, str]:

@@ -1,6 +1,6 @@
 namespace: ebdruplab
 name: automation
-version: 2.0.0
+version: 2.0.1
 readme: README.md
 
 authors:
@@ -40,3 +40,4 @@ build_ignore:
   - '__pycache__'
   - '**/__pycache__'
   - '*.pyc'
+  - tests/output
